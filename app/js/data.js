@@ -173,7 +173,7 @@
         Epg.reset(D.xt);
         // EPG loads in background; UI updates via Epg.onUpdate
         if (r.epgUrls.length) {
-          Epg.loadXmltv(pl.id, r.epgUrls, D.base, force).catch(function (e) { console.warn(e); });
+          Epg.loadXmltv(pl.id, r.epgUrls, D.base, force, false, true).catch(function (e) { console.warn(e); });
         }
         return true;
       });

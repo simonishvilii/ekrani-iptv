@@ -26,6 +26,7 @@
   var last = null;       // the active playlist's XMLTV sources, for the background refresh { plId, urls, channels, at }
   var apiAt = 0;         // when the Xtream per-channel guide was last cleared
   var MAX_HELD = 300;
+  var wantFresh = false;   // the TV was switched on and the old guide is not replaced yet
   var RETRY = 15 * 60000;   // a failed or out-of-date guide is tried again at most this often
   var BATCH = 256 * 1024;
 
@@ -142,7 +143,14 @@
     this.src = 0;        // current source index
     this.shift = 0;      // current source time correction, seconds
     this.end = 0;        // end of the last programme stored, seconds
+    this.chEnd = {};     // channel key -> end of its last programme, seconds
   }
+  /* until when most channels have programmes (seconds): a few channels with a guide for days ahead
+     must not hide that the others run out tonight (the guide was then not downloaded again) */
+  Sink.prototype.cover = function () {
+    var ends = Object.keys(this.chEnd).map(function (k) { return this.chEnd[k]; }, this).sort(function (a, b) { return a - b; });
+    return ends.length ? ends[Math.floor(ends.length * 0.2)] : 0;
+  };
   /* data: { xmltvId: [[startSec, stopSec, title, desc], …] } */
   Sink.prototype.add = function (data, map) {
     var self = this, byKey = {}, sh = this.shift;
@@ -154,8 +162,10 @@
       var l = data[id];
       if (sh) l = l.map(function (r) { return [r[0] + sh, r[1] + sh, r[2], r[3]]; });
       self.count += l.length;
-      for (var i = 0; i < l.length; i++) if (l[i][1] > self.end) self.end = l[i][1];
-      keys.forEach(function (k) { self.owner[k] = self.src; byKey[k] = byKey[k] ? byKey[k].concat(l) : l.slice(); });
+      var e = 0;
+      for (var i = 0; i < l.length; i++) if (l[i][1] > e) e = l[i][1];
+      if (e > self.end) self.end = e;
+      keys.forEach(function (k) { if (!(self.chEnd[k] >= e)) self.chEnd[k] = e; self.owner[k] = self.src; byKey[k] = byKey[k] ? byKey[k].concat(l) : l.slice(); });
     });
     var keys = Object.keys(byKey);
     if (!keys.length) return Promise.resolve();
@@ -322,7 +332,8 @@
     },
 
     /* load XMLTV sources; cached per channel in IndexedDB and refreshed in the background */
-    loadXmltv: function (plId, urls, channels, force, quiet) {
+    /* wake: the app was just started or came back to the screen (the TV was switched on) */
+    loadXmltv: function (plId, urls, channels, force, quiet, wake) {
       var seq = ++loadSeq;
       last = { plId: plId, urls: urls, channels: channels, at: Date.now() };
       var metaKey = 'epg:' + plId;
@@ -342,9 +353,14 @@
         }
         var age = usable ? Date.now() - meta.time : 0;
         // the guide also runs out when the app stays open for days (a TV is rarely restarted):
-        // with less than 12 h of programmes left it is downloaded again (at most every 3 h)
-        var runningOut = usable && meta.end && meta.end * 1000 - Date.now() < 12 * 3600000 && age > 3 * 3600000;
-        if (usable && !force && age < maxAge && !runningOut) return true;
+        // with less than 12 h of programmes left for most channels it is downloaded again (at most every 3 h)
+        var runningOut = usable && age > 3 * 3600000 && !(meta.cover && meta.cover * 1000 - Date.now() > 12 * 3600000);
+        // the TV was switched on: a guide from last night or older is downloaded again (in the background,
+        // the old one stays on screen until the new one is ready)
+        // (a failed try — no network yet — is repeated by the background check until it works)
+        if (wake) wantFresh = age > 6 * 3600000;
+        var wakeOld = usable && wantFresh && age > 6 * 3600000;
+        if (usable && !force && age < maxAge && !runningOut && !wakeOld) return true;
 
         var gen = Date.now().toString(36);
         var ctx = {
@@ -379,8 +395,9 @@
             }
             return usable;
           }
+          wantFresh = false;
           var time = Date.now();
-          return Cache.set(metaKey, { v: 2, time: time, urls: sig, gen: gen, n: ctx.sink.count, end: ctx.sink.end }).then(function () {
+          return Cache.set(metaKey, { v: 2, time: time, urls: sig, gen: gen, n: ctx.sink.count, end: ctx.sink.end, cover: ctx.sink.cover() }).then(function () {
             if (seq !== loadSeq) return false;
             activate(plId, gen);
             setStatus({ state: 'ready', time: time, n: ctx.sink.count, err: ctx.failed ? ctx.error : '' });
@@ -397,7 +414,8 @@
 
     /* background refresh (a timer, the app coming back to the screen, the network coming back): the guide
        was only loaded at start-up before, and a TV keeps the app open for days, so the programmes ran out */
-    check: function () {
+    check: function (wake) {
+      wake = wake === true;
       var now = Date.now();
       if (useApi && !last && now - apiAt > 6 * 3600000) {
         // Xtream per-channel guide: fetched again when a channel is next shown
@@ -406,9 +424,10 @@
         emit();
         return;
       }
-      if (!last || status.state === 'loading' || now - last.at < RETRY) return;
+      // switched on / network back (Wi-Fi is slow after power-on): checked at once
+      if (!last || status.state === 'loading' || now - last.at < (wake ? 30000 : RETRY)) return;
       var l = last;
-      Epg.loadXmltv(l.plId, l.urls, l.channels, false, true)['catch'](function (e) { console.warn(e); });
+      Epg.loadXmltv(l.plId, l.urls, l.channels, false, true, wake)['catch'](function (e) { console.warn(e); });
     },
 
     /* make sure the channel's programmes are in memory (XMLTV cache or Xtream API) */
