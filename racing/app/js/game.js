@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '0.7.0';
+  var VERSION = '0.7.1';
   var COLORS = [0xe8382f, 0x2f7cf0, 0xf2b922, 0x2fbf62];
   var CSS_COLORS = ['#ff4d4d', '#3d8bff', '#ffc933', '#3ddc84'];
   var AI_NAMES = ['Nika', 'Mari', 'Luka', 'Ana', 'Gio', 'Tako', 'Sandro'];
@@ -20,19 +20,22 @@
       lap: 'წრე', go: 'სტარტი!', wrong: 'საწინააღმდეგო მიმართულება', finish: 'ფინიში', results: 'შედეგები', paused: 'პაუზა',
       pausedHint: '▲ ▼ არჩევა · OK', mResume: 'გაგრძელება', mRestart: 'თავიდან დაწყება', mQuit: 'ლობიში გასვლა', again: 'ახალი რბოლა: OK ან ტელეფონი', boost: 'ბუსტი', noNet: 'ქსელის სერვერი არ ეშვება',
       connecting: 'ქსელი იტვირთება…', player: 'მოთამაშე', kmh: 'კმ/სთ', nitro: 'ნიტრო!', crash: 'ავარია!', hitIt: 'დაარტყი!', draft: 'სლიპსტრიმი',
-      tracks: { mountain: 'ყაზბეგის ტრასა', tbilisi: 'თბილისის ქუჩები' }, trackHint: '◀ ▶ ტრასის შეცვლა' },
+      tracks: { mountain: 'ყაზბეგის ტრასა', tbilisi: 'თბილისის ქუჩები' }, trackHint: 'ტრასის არჩევა: ◀ ▶ ან მაჩვენებლით',
+      trackDesc: { mountain: 'მთის გზა, მოსახვევები', tbilisi: 'ხიდები, გვირაბი, ავტობუსები' }, km: 'კმ', laps: 'წრე' },
     en: { join: 'Join with your phone', s1: 'The phone must be on the same Wi-Fi', s2: 'Scan the QR code with the camera', s3: 'or open in the browser:',
       code: 'Code', free: 'Free', ready: 'Connected', remote: 'Remote', start: 'To start: “Start race” on a phone or OK on the remote',
       lap: 'Lap', go: 'GO!', wrong: 'Wrong way', finish: 'Finish', results: 'Results', paused: 'Paused',
       pausedHint: '▲ ▼ select · OK', mResume: 'Resume', mRestart: 'Restart race', mQuit: 'Quit to lobby', again: 'New race: OK or phone', boost: 'Boost', noNet: 'The network server does not start',
       connecting: 'Starting the network…', player: 'Player', kmh: 'km/h', nitro: 'NITRO!', crash: 'Crash!', hitIt: 'Takedown!', draft: 'Slipstream',
-      tracks: { mountain: 'Kazbegi Circuit', tbilisi: 'Tbilisi Streets' }, trackHint: '◀ ▶ change track' },
+      tracks: { mountain: 'Kazbegi Circuit', tbilisi: 'Tbilisi Streets' }, trackHint: 'Choose the track: ◀ ▶ or the pointer',
+      trackDesc: { mountain: 'Mountain road, hairpins', tbilisi: 'Bridges, a tunnel, buses' }, km: 'km', laps: 'laps' },
     ru: { join: 'Подключитесь с телефона', s1: 'Телефон должен быть в той же сети Wi-Fi', s2: 'Отсканируйте QR-код камерой', s3: 'или откройте в браузере:',
       code: 'Код', free: 'Свободно', ready: 'Подключён', remote: 'Пульт', start: 'Старт: «Начать гонку» на телефоне или OK на пульте',
       lap: 'Круг', go: 'Старт!', wrong: 'Не туда', finish: 'Финиш', results: 'Результаты', paused: 'Пауза',
       pausedHint: '▲ ▼ выбор · OK', mResume: 'Продолжить', mRestart: 'Начать заново', mQuit: 'Выйти в лобби', again: 'Новая гонка: OK или телефон', boost: 'Буст', noNet: 'Сетевой сервер не запускается',
       connecting: 'Запуск сети…', player: 'Игрок', kmh: 'км/ч', nitro: 'НИТРО!', crash: 'Авария!', hitIt: 'Сбил!', draft: 'Слипстрим',
-      tracks: { mountain: 'Трасса Казбеги', tbilisi: 'Улицы Тбилиси' }, trackHint: '◀ ▶ сменить трассу' }
+      tracks: { mountain: 'Трасса Казбеги', tbilisi: 'Улицы Тбилиси' }, trackHint: 'Выбор трассы: ◀ ▶ или указателем',
+      trackDesc: { mountain: 'Горная дорога, серпантин', tbilisi: 'Мосты, тоннель, автобусы' }, km: 'км', laps: 'круга' }
   };
   var lang = (navigator.language || 'ka').slice(0, 2);
   if (!T[lang]) lang = 'ka';
@@ -71,23 +74,99 @@
     if (world) { scene.remove(world.group); disposeTree(world.group); }
     if (pickups) pickups.dispose(scene);
     if (buses) buses.dispose(scene);
+    world = pickups = buses = null;
+    try {
+      tr = Track.build(name);
+      if (tr.minRadius < tr.wall + 4) console.warn('track: tight bend, radius ' + tr.minRadius.toFixed(1) + ' m');
+      world = (tr.style === 'city' ? City : World).build(scene, tr);
+      pickups = Pickups.create(scene, tr);
+      buses = Buses.create(scene, tr);
+    } catch (err) {
+      // a track that fails to build must not leave the game without one: back to the mountain
+      console.error('track ' + name + ': ' + (err && err.stack || err));
+      trackError = name + ': ' + (err && err.message || err);
+      if (world) { scene.remove(world.group); disposeTree(world.group); }
+      if (pickups) pickups.dispose(scene);
+      if (name !== 'mountain') { loadTrack('mountain'); return; }
+      throw err;
+    }
     trackName = name;
     try { localStorage.setItem('racing.track', name); } catch (e) { /* no storage */ }
-    tr = Track.build(name);
-    if (tr.minRadius < tr.wall + 4) console.warn('track: tight bend, radius ' + tr.minRadius.toFixed(1) + ' m');
-    world = (tr.style === 'city' ? City : World).build(scene, tr);
-    pickups = Pickups.create(scene, tr);
-    buses = Buses.create(scene, tr);
     mmBase = null;
     $('trk').textContent = t.tracks[name] || name;
+    renderTracks();
   }
-  function nextTrack(dir) {
-    if (state !== 'lobby') return;
-    var names = Track.names(), i = names.indexOf(trackName);
-    loadTrack(names[(i + dir + names.length) % names.length]);
+  function selectTrack(name) {
+    if (state !== 'lobby' || name === trackName || Track.names().indexOf(name) < 0) return;
+    loadTrack(name);
     setupCars();
     tellPhones();
   }
+  function nextTrack(dir) {
+    var names = Track.names(), i = names.indexOf(trackName);
+    selectTrack(names[(i + dir + names.length) % names.length]);
+  }
+
+  /* the lobby's track cards: an outline of each track, its name and what it is like */
+  var trackError = '', outlines = {}, hoverTrack = null;
+  function outline(name) {
+    if (outlines[name]) return outlines[name];
+    var o = { len: 0, laps: 0, img: null };
+    try {
+      var d = Track.build(name), W = 536, H = 300, pad = 22, minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, i;
+      for (i = 0; i < d.n; i++) { minx = Math.min(minx, d.px[i]); maxx = Math.max(maxx, d.px[i]); minz = Math.min(minz, d.pz[i]); maxz = Math.max(maxz, d.pz[i]); }
+      var s = Math.min((W - pad * 2) / (maxx - minx), (H - pad * 2) / (maxz - minz));
+      var ox = (W - (maxx - minx) * s) / 2, oz = (H - (maxz - minz) * s) / 2;
+      var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      var x = cv.getContext('2d');
+      function X(k) { return W - ((d.px[k] - minx) * s + ox); }
+      function Z(k) { return H - ((d.pz[k] - minz) * s + oz); }
+      x.lineJoin = 'round';
+      x.beginPath();
+      for (i = 0; i <= d.n; i++) { if (i) x.lineTo(X(i % d.n), Z(i % d.n)); else x.moveTo(X(0), Z(0)); }
+      x.strokeStyle = 'rgba(0,0,0,0.6)'; x.lineWidth = 16; x.stroke();
+      x.strokeStyle = d.style === 'city' ? '#9fd0ff' : '#f2f5fa'; x.lineWidth = 8; x.stroke();
+      x.fillStyle = '#ff4d4d'; x.fillRect(X(0) - 4, Z(0) - 12, 8, 24);
+      o.img = cv; o.len = d.length; o.laps = d.laps;
+    } catch (e) { console.error('outline ' + name + ': ' + e); }
+    outlines[name] = o;
+    return o;
+  }
+  function renderTracks() {
+    var box = $('trkCards');
+    if (!box) return;
+    var names = Track.names();
+    if (box.children.length !== names.length) {
+      box.innerHTML = '';
+      names.forEach(function (n) {
+        var c = document.createElement('div');
+        c.className = 'tcard';
+        c.setAttribute('data-track', n);
+        c.innerHTML = '<canvas width="536" height="300"></canvas><b></b><span></span>';
+        var o = outline(n);
+        if (o.img) c.firstChild.getContext('2d').drawImage(o.img, 0, 0);
+        box.appendChild(c);
+      });
+    }
+    for (var i = 0; i < box.children.length; i++) {
+      var c = box.children[i], n = c.getAttribute('data-track'), o = outline(n);
+      c.className = 'tcard' + (n === trackName ? ' on' : '') + (n === hoverTrack ? ' hover' : '');
+      c.children[1].textContent = t.tracks[n] || n;
+      c.children[2].textContent = (t.trackDesc[n] || '') + (o.len ? ' · ' + (o.len / 1000).toFixed(1) + ' ' + t.km + ' · ' + o.laps + ' ' + t.laps : '');
+    }
+    $('trkHint').textContent = t.trackHint;
+  }
+  function cardAt(e) {
+    for (var el = e.target; el && el !== document; el = el.parentNode) if (el.getAttribute && el.getAttribute('data-track')) return el.getAttribute('data-track');
+    return null;
+  }
+  // Magic Remote: the pointer marks a card, OK (or a click) chooses it; OK elsewhere still starts the race
+  $('trkCards').addEventListener('mouseover', function (e) { var n = cardAt(e); if (n !== hoverTrack) { hoverTrack = n; renderTracks(); } });
+  $('trkCards').addEventListener('mouseleave', function () { if (hoverTrack) { hoverTrack = null; renderTracks(); } });
+  $('trkCards').addEventListener('click', function (e) { var n = cardAt(e); if (n) selectTrack(n); });
+  document.addEventListener('cursorStateChange', function (e) {
+    if (!(e.detail && e.detail.visibility) && hoverTrack) { hoverTrack = null; renderTracks(); }
+  });
   loadTrack(trackName);
 
   /* ---------- players & cars ---------- */
@@ -178,7 +257,7 @@
     $('pause').className = '';
     $('minimap').style.display = (s === 'race' || s === 'count') ? 'block' : 'none';
     if (s === 'lobby') { Sfx.silence(); lobbyCars(); }
-    $('trkHint').style.visibility = s === 'lobby' ? 'visible' : 'hidden';
+
     tellPhones();
   }
 
@@ -262,6 +341,7 @@
     else if (c === 'restart') { if (state === 'race' || state === 'count' || state === 'done') startRace(); }
     else if (c === 'lobby') { if (state !== 'lobby') toLobby(); }
     else if (c === 'track') nextTrack(1);
+    else if (c.indexOf('track:') === 0) selectTrack(c.slice(6));
   }
   function pause() { paused = true; pauseSel = 0; renderPause(); $('pause').className = 'on'; kbBits = 0; applyKb(); Sfx.silence(); tellPhones(); }
   function resume() { paused = false; $('pause').className = ''; tellPhones(); }
@@ -293,7 +373,7 @@
     // a phone that joined during a race drives in the next one
     var s = c ? state : (state === 'done' ? 'lobby' : (state === 'lobby' ? 'lobby' : 'wait'));
     Net.to(p.id, { t: 'p', n: p.slot + 1, c: CSS_COLORS[p.slot], s: s, paused: paused,
-      pos: c ? c.place || 0 : 0, cars: cars.length, lap: c ? lapOf(c) : 0, laps: tr.laps, tk: trackName });
+      pos: c ? c.place || 0 : 0, cars: cars.length, lap: c ? lapOf(c) : 0, laps: tr.laps, tk: trackName, tks: Track.names() });
   }
   function tellPhones() { players.forEach(tellPhone); }
   function lapOf(c) { return Math.max(1, Math.min(tr.laps, Math.floor(c.raceDist / tr.length) + 1)); }
@@ -349,8 +429,8 @@
       return;
     }
     if (k === 49 || k === 406) { $('dbg').classList.toggle('on'); return; }   // 1 / blue button: debug line
-    if (state === 'lobby' && k === 13) { e.preventDefault(); startRace(); return; }
-    if (state === 'lobby' && (k === 37 || k === 39)) { e.preventDefault(); nextTrack(k === 39 ? 1 : -1); return; }
+    if (state === 'lobby' && k === 13) { e.preventDefault(); if (hoverTrack) selectTrack(hoverTrack); else startRace(); return; }
+    if (state === 'lobby' && (k === 37 || k === 39)) { e.preventDefault(); if (hoverTrack) { hoverTrack = null; } nextTrack(k === 39 ? 1 : -1); renderTracks(); return; }
     if (state === 'done' && k === 13) { startRace(); return; }
     if (KEYS[k]) { e.preventDefault(); kbBits |= KEYS[k]; applyKb(); }
   });
@@ -735,7 +815,7 @@
     if (target !== scale) { scale = target; renderer.setPixelRatio(scale); renderer.setSize(W, H); }
     var info = renderer.info.render;
     $('dbg').textContent = VERSION + ' · ' + Math.round(fps) + ' fps · ' + Math.round(W * scale) + '×' + Math.round(H * scale) +
-      ' · cpu ' + cpuMs.toFixed(1) + ' ms · ' + info.calls + ' calls · ' + Math.round(info.triangles / 1000) + 'k tris · audio ' + Sfx.state() + ' · ' + Net.awake();
+      ' · cpu ' + cpuMs.toFixed(1) + ' ms · ' + info.calls + ' calls · ' + Math.round(info.triangles / 1000) + 'k tris · audio ' + Sfx.state() + ' · ' + Net.awake() + (trackError ? ' · ERR ' + trackError : '');
   }
 
   window.addEventListener('resize', function () {
@@ -775,10 +855,9 @@
     $('tJoin').textContent = t.join; $('tS1').textContent = t.s1; $('tS2').textContent = t.s2; $('tS3').textContent = t.s3;
     $('tCode').textContent = t.code; $('tStart').textContent = t.start; $('tPaused').textContent = t.paused; $('tPausedHint').textContent = t.pausedHint; renderPause();
     $('qrUrl').textContent = t.connecting;
-    $('trkHint').textContent = t.trackHint;
     $('trk').textContent = t.tracks[trackName] || trackName;
+    renderTracks();
   }
-  $('trkBox').addEventListener('click', function () { nextTrack(1); });
   texts();
   renderSlots();
   setState('lobby');

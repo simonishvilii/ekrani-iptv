@@ -11,7 +11,20 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0f1a; c
   background: linear-gradient(180deg, #fff 30%, #ffd9a8); -webkit-background-clip: text; color: transparent; }
 .brand span { display: block; margin-top: 8px; font-size: 30px; font-weight: 600; letter-spacing: 6px; text-transform: uppercase; color: #e9f0ff; opacity: 0.9; }
 .brand span#trk { text-transform: none; letter-spacing: 2px; font-size: 34px; }
-.brand em { display: block; margin-top: 10px; font-size: 24px; font-style: normal; font-weight: 600; color: #9fb4d8; }
+/* track choice: one card per track, the chosen one lit */
+#tracks { position: absolute; left: 60px; bottom: 60px; padding: 20px 22px 22px; border-radius: 26px; background: rgba(10, 16, 30, 0.78); }
+#trkHint { font-size: 26px; font-weight: 600; color: #ffd9a8; margin: 0 4px 14px; }
+#trkCards { display: flex; }
+.tcard { width: 300px; margin-right: 18px; padding: 12px 12px 14px; border-radius: 20px; border: 4px solid transparent;
+  background: rgba(255,255,255,0.06); opacity: 0.6; cursor: pointer; }
+.tcard:last-child { margin-right: 0; }
+.tcard.on { opacity: 1; background: rgba(255,255,255,0.14); border-color: #ffc933; }
+.tcard.hover { opacity: 0.9; border-color: rgba(255,255,255,0.5); }
+.tcard.on.hover { border-color: #ffc933; }
+.tcard canvas { display: block; width: 268px; height: 150px; border-radius: 12px; background: rgba(0,0,0,0.3); }
+.tcard b { display: block; margin-top: 10px; font-size: 27px; font-weight: 700; }
+.tcard span { display: block; margin-top: 4px; font-size: 21px; color: #cfd8ea; }
+.tcard.on b:before { content: '\2713  '; color: #ffc933; }
 .panel { position: absolute; right: 60px; top: 60px; bottom: 60px; width: 760px; padding: 44px 48px; border-radius: 28px;
   background: rgba(10, 16, 30, 0.78); box-shadow: 0 20px 60px rgba(0,0,0,0.4); display: flex; flex-direction: column; }
 .panel h1 { font-size: 46px; font-weight: 700; margin-bottom: 28px; }

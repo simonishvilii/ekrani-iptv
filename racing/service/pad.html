@@ -54,7 +54,10 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0b0f1a;color:#e8ecf
 #cardT{font-size:5vmin;font-weight:800}
 #cardS{font-size:3.4vmin;color:#9aa6bd}
 #cardX{display:flex;gap:2vmin}
-#cardK{font:inherit;font-size:3.6vmin;font-weight:700;padding:1.6vmin 4vmin;border-radius:2.4vmin;border:2px solid #34405c;background:#141b2c;color:#e8ecf5}
+#cardK{display:flex;flex-direction:column;align-items:stretch;gap:1.4vmin;width:100%}
+#cardK div{font-size:3vmin;color:#9aa6bd}
+#cardK button{font:inherit;font-size:3.6vmin;font-weight:700;padding:1.6vmin 4vmin;border-radius:2.4vmin;border:2px solid #34405c;background:#141b2c;color:#e8ecf5}
+#cardK button.on{border-color:#ffc933;background:#3a3214;color:#fff}
 #cardX button{font:inherit;font-size:3.6vmin;font-weight:700;padding:1.6vmin 4vmin;border-radius:2.4vmin;border:2px solid #34405c;background:#141b2c;color:#e8ecf5}
 #rot{position:absolute;right:3vmin;bottom:1vmin;font-size:2.6vmin;color:#56627c}
 </style>
@@ -82,7 +85,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0b0f1a;color:#e8ecf
     <div class="b dr" data-b="32"><svg viewBox="0 0 24 24"><path d="M4 17c3-1 4-4 7-4s3 3 6 3 3-3 3-3M4 11c3-1 4-4 7-4s3 3 6 3 3-3 3-3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span data-t="drift"></span></div>
     <div class="b brk" data-b="8"><svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg><span data-t="brake"></span></div>
     <div class="b gas" data-b="4"><svg viewBox="0 0 24 24"><path d="M5 13l7-7 7 7M5 19l7-7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-t="gas"></span></div>
-    <div id="card"><div id="cardT"></div><button id="cardK" data-tap="track"></button><div id="cardS"></div><button class="big" id="cardB" data-tap="start"></button>
+    <div id="card"><div id="cardT"></div><div id="cardK"></div><div id="cardS"></div><button class="big" id="cardB" data-tap="start"></button>
       <div id="cardX"><button id="cardR" data-tap="restart"></button><button id="cardL" data-tap="lobby"></button></div></div>
   </div>
 </div>
@@ -232,8 +235,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0b0f1a;color:#e8ecf
     else if (paused) card(t.paused, '', t.resume, true, true);
     else card('', '', '');
     // in the lobby any phone can switch the track
+    var tks = m.tks || ['mountain', 'tbilisi'], kh = '<div>' + t.track + '</div>';
+    for (var i = 0; i < tks.length; i++)
+      kh += '<button data-tap="track:' + tks[i] + '"' + (tks[i] === m.tk ? ' class="on"' : '') + '>' + (tks[i] === m.tk ? '\u2713 ' : '') + ((t.tracks && t.tracks[tks[i]]) || tks[i]) + '</button>';
+    if ($('cardK').innerHTML !== kh) $('cardK').innerHTML = kh;
     $('cardK').style.display = m.s === 'lobby' && m.tk ? '' : 'none';
-    $('cardK').textContent = t.track + ': ' + ((t.tracks && t.tracks[m.tk]) || m.tk || '') + '  \u25B8';
   }
 
   function card(title, sub, btn, restart, quit) {
@@ -285,7 +291,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0b0f1a;color:#e8ecf
     buzz(15);
     if (name === 'start') send({ t: 'cmd', c: gameState === 'race' && paused ? 'resume' : 'start' });
     else if (name === 'mid') send({ t: 'cmd', c: gameState === 'race' ? (paused ? 'resume' : 'pause') : 'start' });
-    else if (name === 'restart' || name === 'lobby' || name === 'track') send({ t: 'cmd', c: name });
+    else if (name === 'restart' || name === 'lobby' || name.indexOf('track:') === 0) send({ t: 'cmd', c: name });
   }
 
   var pad = $('pad');
