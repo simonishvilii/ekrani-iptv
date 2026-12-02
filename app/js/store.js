@@ -16,7 +16,7 @@
 
   var DEFAULTS = {
     lang: 'ka',
-    streamFormat: 'm3u8',   // Xtream live: m3u8 | ts
+    streamFormat: 'm3u8',   // live streams of Xtream and of Flussonic servers (tv.team): m3u8 | ts
     epgShift: 0,            // hours
     updateHours: 24,        // 0 = every launch
     autoplay: true,
@@ -32,7 +32,6 @@
     k_red: 'fav', k_green: 'audio', k_yellow: 'last', k_blue: 'restart',
     chScope: 'group',       // CH± / ⬆⬇: group | all | fav
     failNext: true,         // skip a channel that will not play
-    warmNext: false,        // ask for the neighbouring channels' streams in advance (faster ⬆⬇; the provider sees extra requests)
     ytApiKey: '',           // YouTube Data API v3 key (optional): full channel lists + durations
     ytMinMin: 20,           // YouTube: hide videos shorter than this many minutes (only known with a key)
     ytQuality: 2160         // YouTube player is laid out at this height so YouTube serves up to that quality (0 = YouTube decides)

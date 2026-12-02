@@ -103,6 +103,12 @@
     });
   }
 
+  /* …/mono.m3u8?token=… (index / video) -> …/mpegts?token=…; '' for other addresses */
+  function flussonicTs(url) {
+    var m = /^(https?:\/\/[^?#]+)\/(index|video|mono)\.m3u8(\?.*)?$/i.exec(url || '');
+    return m ? m[1] + '/mpegts' + (m[3] || '') : '';
+  }
+
   /* "url1 +2, url2" -> [{url, shift(hours)}]; the order is the priority */
   function epgSources(str) {
     var out = [];
@@ -223,11 +229,15 @@
 
     liveUrl: function (ch) {
       if (D.xt && ch.streamId) return D.xt.liveUrl(ch.streamId, Store.get('streamFormat'));
+      // Flussonic servers (tv.team) send the same channel as one continuous MPEG-TS stream too
+      if (Store.get('streamFormat') === 'ts') { var ts = flussonicTs(ch.url); if (ts) return ts; }
       return ch.url;
     },
 
     altLiveUrl: function (ch) {
       if (D.xt && ch.streamId) return D.xt.liveUrl(ch.streamId, Store.get('streamFormat') === 'ts' ? 'm3u8' : 'ts');
+      // the MPEG-TS stream does not play: the playlist's own HLS address
+      if (Store.get('streamFormat') === 'ts' && flussonicTs(ch.url)) return ch.url;
       return null;
     },
 

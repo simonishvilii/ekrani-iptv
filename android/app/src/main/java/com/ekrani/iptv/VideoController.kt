@@ -69,9 +69,9 @@ class VideoController(private val act: MainActivity, private val view: PlayerVie
             .setReadTimeoutMs(20000)
         val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(act, http))
         val renderers = DefaultRenderersFactory(act).setEnableDecoderFallback(true)
-        // start after 2 s of video (quick channel change); after a stall wait for 5 s so it does not stutter again at once
+        // start after 1 s of video (quick channel change); after a stall wait for 4 s so it does not stutter again at once
         val load = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(30000, 60000, 2000, 5000)
+            .setBufferDurationsMs(30000, 60000, 1000, 4000)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val p = ExoPlayer.Builder(act, renderers)
