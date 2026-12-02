@@ -31,6 +31,7 @@ var Net = (function () {
       startService();
       // keep the service from idling out even if the subscription is dropped
       setInterval(function () { luna(SERVICE + 'ping', {}, null); }, 30000);
+      screenSaver();
     } else {
       // computer: the dev server tells where the game server is (?ws=host:port to override)
       var m = /[?&]ws=([^&]+)/.exec(location.search);
@@ -80,27 +81,28 @@ var Net = (function () {
   function raw(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 
   /* webOS: keep the screen saver away while people play with phones (the remote sends no keys).
-     The TV does not let this app answer its screen saver request (tvpower: error -3), but it never
-     starts the screen saver during video: a tiny black muted clip plays hidden behind the canvas. */
-
-  var vid = null, vidState = '-';
-  function keepAwake(on) {
-    if (!vid) {
-      if (!on) return;
-      vid = document.createElement('video');
-      vid.muted = true; vid.loop = true;
-      vid.setAttribute('muted', ''); vid.setAttribute('playsinline', '');
-      vid.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;z-index:-1;pointer-events:none';
-      vid.src = 'media/keep.mp4';
-      vid.onerror = function () { vidState = 'err' + (vid.error ? vid.error.code : ''); };
-      vid.onplaying = function () { vidState = 'on'; };
-      vid.onpause = function () { if (vidState === 'on') vidState = 'off'; };
-      document.body.insertBefore(vid, document.body.firstChild);
-    }
-    if (on && vid.paused) {
-      var p = vid.play();
-      if (p && p.catch) p.catch(function (e) { vidState = 'blocked'; });
-    } else if (!on && !vid.paused) vid.pause();
+     The TV asks every registered app before it starts the screen saver; answering ack:false stops it.
+     A registration lives as long as the app's process, not the page, so the same name a second time
+     gives "already registered" (error -3): every page load registers under a fresh name.
+     (A small hidden video does not help: only full screen video keeps the screen saver away.) */
+  var ssAllow = true, ssState = '-', ssRefused = 0, ssTries = 0;
+  function screenSaver() {
+    var name = 'racing' + Date.now().toString(36) + ssTries;
+    ssTries++;
+    ssState = '…';
+    luna('luna://com.webos.service.tvpower/power/registerScreenSaverRequest', { subscribe: true, clientName: name }, function (r) {
+      if (!r) { ssState = '?'; return; }
+      if (r.returnValue === false) {
+        ssState = 'x' + (r.errorCode !== undefined ? r.errorCode : '');
+        if (ssTries < 4) setTimeout(screenSaver, 1000);   // try again under another name
+        return;
+      }
+      if (r.timestamp === undefined) { ssState = 'ok'; return; }
+      // the screen saver is about to start: say no while a race / players are on
+      if (!ssAllow) ssRefused++;
+      luna('luna://com.webos.service.tvpower/power/responseScreenSaverRequest',
+        { clientName: name, ack: ssAllow, timestamp: r.timestamp }, null);
+    });
   }
 
   return {
@@ -109,8 +111,8 @@ var Net = (function () {
     to: function (id, m) { if (typeof id === 'number') raw({ t: 'to', id: id, m: m }); },
     all: function (m) { raw({ t: 'all', m: m }); },
     kick: function (id) { raw({ t: 'kick', id: id }); },
-    allowScreenSaver: function (on) { keepAwake(!on); },
-    awake: function () { return 'vid ' + vidState; },
+    allowScreenSaver: function (on) { ssAllow = on; },
+    awake: function () { return 'ss ' + ssState + (ssRefused ? ' /' + ssRefused : ''); },
     online: function () { return !!(ws && ws.readyState === 1); }
   };
 })();

@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '0.6.0';
+  var VERSION = '0.6.1';
   var COLORS = [0xe8382f, 0x2f7cf0, 0xf2b922, 0x2fbf62];
   var CSS_COLORS = ['#ff4d4d', '#3d8bff', '#ffc933', '#3ddc84'];
   var AI_NAMES = ['Nika', 'Mari', 'Luka', 'Ana', 'Gio', 'Tako', 'Sandro'];
