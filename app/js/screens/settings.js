@@ -77,6 +77,7 @@
     out.push({ type: 'choice', key: 'streamFormat', label: I18n.t('stream_format'), opts: [{ v: 'm3u8', l: 'HLS (.m3u8)' }, { v: 'ts', l: 'MPEG-TS (.ts)' }] });
     out.push({ type: 'choice', key: 'chScope', label: I18n.t('ch_scope'), opts: [{ v: 'group', l: I18n.t('scope_group') }, { v: 'all', l: I18n.t('scope_all') }, { v: 'fav', l: I18n.t('scope_fav') }] });
     out.push({ type: 'choice', key: 'failNext', label: I18n.t('fail_next'), opts: [{ v: true, l: onOff(true) }, { v: false, l: onOff(false) }] });
+    out.push({ type: 'choice', key: 'warmNext', label: I18n.t('warm_next'), opts: [{ v: false, l: onOff(false) }, { v: true, l: onOff(true) }] });
     out.push({ type: 'choice', key: 'aspect', label: I18n.t('aspect'), opts: ['contain', 'cover', 'fill'].map(function (a) { return { v: a, l: I18n.t('aspect_' + a) }; }) });
 
     out.push({ h: I18n.t('channels_section') });
@@ -131,6 +132,16 @@
       // where the last start-up spent its time: playlist ready / screens built / picture on
       var sec = function (v) { return v == null ? '–' : (v / 1000).toFixed(1); };
       out.push({ type: 'info', label: I18n.t('boot_time'), value: sec(bt.data) + ' / ' + sec(bt.ui) + ' / ' + sec(bt.playing) + ' ' + I18n.t('sec') });
+    }
+    // channel change, key → picture: the last one and the median of the last 40, prepared (warmed) and not apart
+    var sw = Store.list('swTimes');
+    if (sw.length) {
+      var med = function (a) { a = a.slice().sort(function (x, y) { return x - y; }); return a.length ? (a[a.length >> 1] / 1000).toFixed(1) : '–'; };
+      var warm = sw.filter(function (r) { return r[1]; }).map(function (r) { return r[0]; });
+      var cold = sw.filter(function (r) { return !r[1]; }).map(function (r) { return r[0]; });
+      var v = (sw[0][0] / 1000).toFixed(1) + ' ' + I18n.t('sec') + ' · ' + I18n.t('sw_median') + ' ' + med(cold) + ' (' + cold.length + ')';
+      if (warm.length) v += ' · ' + I18n.t('sw_warm') + ' ' + med(warm) + ' (' + warm.length + ')';
+      out.push({ type: 'info', label: I18n.t('sw_time'), value: v });
     }
     return out;
   }

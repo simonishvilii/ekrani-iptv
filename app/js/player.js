@@ -19,6 +19,10 @@
   var pausedAt = 0;
   var seekAcc = 0, seekTimer = null, seekTarget = null;
   var skips = 0, lastDir = 1; // auto-skip of channels that do not play
+  var sw = null;            // the channel change being timed {t0, warm}
+  var warmed = {};          // stream url -> {at, to}: neighbouring channels asked for in advance (to = where it redirected)
+  var warmTimer = null, dwellTimer = null;
+  var WARM_FRESH = 60000;   // a warmed channel counts as ready (and its redirect target as valid) this long
 
   function init() {
     video = document.getElementById('video');
@@ -27,7 +31,7 @@
     msg = document.getElementById('videoMsg');
     overlay = document.getElementById('playerOverlay');
 
-    video.addEventListener('playing', function () { setBusy(false); hideMsg(); retries = 0; skips = 0; quick = false; App.bootMark('playing'); });
+    video.addEventListener('playing', function () { setBusy(false); hideMsg(); retries = 0; skips = 0; quick = false; App.bootMark('playing'); swDone(); warmSoon(); });
     // network back (after switching the TV on, Wi-Fi needs a few seconds): continue at once
     window.addEventListener('online', function () {
       if (!netWait || !cur) return;
@@ -115,7 +119,8 @@
     // one fast retry first: right after power-on the first request often fails
     if (!quick && retries === 0) {
       quick = true;
-      setTimeout(function () { if (cur) load(cur.url); }, 700);
+      // a redirect target from warming may have expired: the playlist's own address again
+      setTimeout(function () { if (cur) { var u = cur.orig || cur.url; cur.orig = null; load(u); } }, 700);
       return;
     }
     if (cur.type === 'live' && !triedAlt) {
@@ -145,6 +150,64 @@
     if (!cur) return;
     if (text) showMsg(text);
     load(cur.url, 0);
+  }
+
+  /* ---------- faster channel change ----------
+     Each change is timed (key → picture) and kept for Settings → About, warmed and cold apart.
+     Warming (setting, off by default): while a channel plays, the previous / next one's playlist is
+     requested once, so the provider's server has the stream ready and its redirect is known. */
+  function swStart(url) {
+    var w = warmed[url];
+    sw = { t0: Date.now(), warm: !!(w && Date.now() - w.at < WARM_FRESH) };
+  }
+  function swDone() {
+    if (!sw) return;
+    var ms = Date.now() - sw.t0, w = sw.warm;
+    sw = null;
+    if (ms > 30000) return;
+    var l = Store.list('swTimes');
+    l.unshift([ms, w ? 1 : 0]);
+    Store.setList('swTimes', l.slice(0, 40));
+  }
+  /* where to start a stream: the redirect target found by warming, while it is fresh */
+  function fastUrl(url) {
+    var w = warmed[url];
+    return w && w.to && Date.now() - w.at < WARM_FRESH ? w.to : url;
+  }
+  function warm(ch) {
+    if (!ch || !Store.get('warmNext') || !window.Data) return;
+    var url = Data.liveUrl(ch);
+    if (!url || !/^https?:\/\//i.test(url) || (cur && cur.ch === ch)) return;
+    var t = Date.now(), w = warmed[url];
+    if (w && t - w.at < WARM_FRESH / 2) return;
+    Object.keys(warmed).forEach(function (k) { if (t - warmed[k].at > 5 * WARM_FRESH) delete warmed[k]; });
+    var rec = warmed[url] = { at: t, to: '' };
+    try {
+      var x = new XMLHttpRequest();
+      x.open('GET', url, true);
+      x.timeout = 8000;
+      x.onload = function () {
+        var to = x.responseURL;
+        if (x.status >= 200 && x.status < 300 && to && to !== url && /#EXTM3U/.test(String(x.responseText).slice(0, 300))) rec.to = to;
+      };
+      x.send();
+    } catch (e) { /* the request still reaches the server, or warming is just skipped */ }
+  }
+  /* the channels ⬆ / ⬇ (CH±) would switch to */
+  function warmSoon() {
+    clearTimeout(warmTimer);
+    if (!cur || cur.type !== 'live' || cur.warmedN || !Store.get('warmNext')) return;
+    var c = cur;
+    warmTimer = setTimeout(function () {
+      if (cur !== c) return;
+      c.warmedN = true;
+      [1, -1].forEach(function (d) { var t = stepTarget(d); if (t) warm(t.list[t.n]); });
+    }, 1500);
+  }
+  /* the channel resting under the cursor in the channel list */
+  function warmDwell(ch) {
+    clearTimeout(dwellTimer);
+    dwellTimer = setTimeout(function () { warm(ch); }, 600);
   }
 
   function load(url, startAt) {
@@ -357,7 +420,8 @@
     ovList = new VList(overlay.querySelector('.ov-items'), {
       rowHeight: 8, itemClass: 'ch-row', emptyText: I18n.t('no_items'),
       render: function (c) { return Live.renderChannel(c); },
-      onSelect: function (c, i) { pickChannel(i); }
+      onSelect: function (c, i) { pickChannel(i); },
+      onFocus: function (c) { warmDwell(c); }
     });
     ovList.setItems(b.list, idx < 0 ? 0 : idx);
     ovList.setActive(true);
@@ -547,6 +611,11 @@
   function step(dir) {
     if (!cur || !cur.ch) return;
     lastDir = dir < 0 ? -1 : 1;
+    var t = stepTarget(lastDir);
+    if (t) playIn(t.list, t.n, t.name, t.gid);
+  }
+  function stepTarget(d) {
+    if (!cur || !cur.ch) return null;
     var sc = Store.get('chScope'), list, gid, name;
     if (sc === 'all' || sc === 'fav') {
       gid = sc === 'fav' ? '__fav' : '__all';
@@ -558,11 +627,10 @@
       gid = cur.gid || (cur.list ? '' : '__all');
       name = cur.listName || I18n.t('all_channels');
     }
-    if (!list.length) return;
+    if (!list.length) return null;
     var i = list.indexOf(cur.ch);
-    if (i < 0) i = cur.list === list ? (cur.index || 0) : (lastDir > 0 ? -1 : 0);
-    var n = (i + lastDir + list.length) % list.length;
-    playIn(list, n, name, gid);
+    if (i < 0) i = cur.list === list ? (cur.index || 0) : (d > 0 ? -1 : 0);
+    return { list: list, n: (i + d + list.length) % list.length, name: name, gid: gid };
   }
 
   /* previously watched channel (recall) */
@@ -841,7 +909,10 @@
         if (pp && pp['catch']) pp['catch'](function () {});
       } else {
         warmUrl = null;
-        load(url);
+        swStart(url);
+        var fu = fastUrl(url);
+        load(fu);
+        cur.orig = fu !== url ? url : null;
       }
       Store.setLastPlay({ key: ch.key, url: url, group: ch.group });
       if (!opts.browse) Store.pushRecent(ch.key);   // channels only passed by in the list are not "recent"
@@ -857,6 +928,7 @@
       opts = opts || {};
       var url = Data.catchupUrl(ch, prog);
       if (!url) { U.toast(I18n.t('no_archive')); return; }
+      sw = null;
       cur = { type: 'catchup', ch: ch, prog: prog, list: opts.list || null, index: opts.index || 0, listName: opts.listName || '', gid: opts.gid || '' };
       triedAlt = false; retries = 0; quick = false;
       applyAspect();
@@ -907,6 +979,8 @@
 
     stop: function () {
       netWait = null;
+      sw = null;
+      clearTimeout(warmTimer); clearTimeout(dwellTimer);
       warmUrl = null;
       clearTimeout(stallTimer);
       cur = null;
