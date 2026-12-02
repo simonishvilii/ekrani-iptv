@@ -137,6 +137,15 @@ var Pickups = (function () {
     it.lane = lane; it.lat = LANES[lane]; it.x = o.x; it.z = o.z;
   };
 
+  P.prototype.dispose = function (scene) {
+    [this.mesh, this.glow].forEach(function (m) {
+      scene.remove(m);
+      m.geometry.dispose();
+      if (m.material.map) m.material.map.dispose();
+      m.material.dispose();
+    });
+  };
+
   P.prototype.reset = function () {
     for (var i = 0; i < this.items.length; i++) { this.items[i].away = 0; this.place(this.items[i], i % 3); }
   };

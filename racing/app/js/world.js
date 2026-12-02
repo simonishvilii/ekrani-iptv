@@ -284,18 +284,20 @@ var World = (function () {
     mat.color.setScalar(1.1);
     var gmat = new THREE.MeshBasicMaterial({ vertexColors: true, map: grain('grass') });
     gmat.color.setScalar(1.14);
+    var g = new THREE.Group();
     var skyGroup = sky();
-    scene.add(skyGroup);
-    scene.add(new THREE.Mesh(planarUv(ground(), 9), gmat));
+    g.add(skyGroup);
+    g.add(new THREE.Mesh(planarUv(ground(), 9), gmat));
     var mtn = new THREE.Mesh(mountains(), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
-    scene.add(mtn);
-    scene.add(new THREE.Mesh(planarUv(Track.roadMesh(tr), 7), mat));
-    scene.add(trees(tr));
-    scene.add(new THREE.Mesh(startArea(tr), new THREE.MeshBasicMaterial({ vertexColors: true })));
-    scene.add(new THREE.Mesh(church(-60, 520, 0.4), new THREE.MeshBasicMaterial({ vertexColors: true })));
+    g.add(mtn);
+    g.add(new THREE.Mesh(planarUv(Track.roadMesh(tr), 7), mat));
+    g.add(trees(tr));
+    g.add(new THREE.Mesh(startArea(tr), new THREE.MeshBasicMaterial({ vertexColors: true })));
+    g.add(new THREE.Mesh(church(-60, 520, 0.4), new THREE.MeshBasicMaterial({ vertexColors: true })));
     scene.fog = new THREE.Fog(HAZE.getHex(), 260, 1100);
-    return { sky: skyGroup };
+    scene.add(g);
+    return { group: g, sky: skyGroup, update: function () {}, dark: null };
   }
 
-  return { build: build, SUN: SUN, lit: lit, bake: bake, mergeGeos: mergeGeos, box: box };
+  return { build: build, SUN: SUN, lit: lit, bake: bake, mergeGeos: mergeGeos, box: box, sky: sky, grain: grain, planarUv: planarUv, seeded: seeded, startArea: startArea };
 })();

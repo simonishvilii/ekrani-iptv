@@ -505,7 +505,7 @@ var Car = (function () {
   /* Each AI driver has its own style: some cut the apex, some stay wide; their pace comes and goes
      a little (tyres, focus); now and then one runs wide or lifts; greedy ones go for nitro. They pass
      slower cars on the side with more room. */
-  C.prototype.think = function (tr, cars, dt, items) {
+  C.prototype.think = function (tr, cars, dt, items, buses) {
     var s = this.s, st = this.style || { corner: 30, line: 0.4, calm: 0.7, greed: 0, period: 15, phase: 0 };
     var n = tr.n, L = tr.length, edge = tr.hw - 1.6, inside = insideOf(tr);
     this.aiT += dt;
@@ -537,22 +537,33 @@ var Car = (function () {
       }
     }
 
-    // traffic: a slower car just ahead in our path -> go round it on the side with more room;
-    // never swerve into a car that is alongside, and ease off when there is no way round yet
-    var blocked = false, follow = 1e9, followS = 0, sideL = false, sideR = false, i, o, ahead;
-    for (i = 0; i < cars.length; i++) {
-      o = cars[i];
-      if (o === this) continue;
-      ahead = o.raceDist - this.raceDist;
-      var dl = o.lat - this.lat;
-      if (ahead > -7 && ahead < 7 && Math.abs(dl) < 4.2) { if (dl > 0) sideR = true; else sideL = true; }
-      if (ahead > 0 && ahead < 18 && Math.abs(o.lat - this.lane) < 2.7) {
-        var side = o.lat > 0.5 ? -1 : (o.lat < -0.5 ? 1 : (this.lat >= o.lat ? 1 : -1));
-        if ((side > 0 && sideR) || (side < 0 && sideL)) side = -side;
-        goal = o.lat + side * 3.6;
-        blocked = true;
+    // traffic: a slower car (or a city bus) just ahead in our path -> go round it on the side with more
+    // room; never swerve into something alongside, and ease off when there is no way round yet
+    var blocked = false, follow = 1e9, followS = 0, followBus = false, blockedBus = false, sideL = false, sideR = false, i, o, ahead, dl, bus;
+    var obs = buses || [], all = cars.length + obs.length, pass;
+    for (pass = 0; pass < 2; pass++) {
+      for (i = 0; i < all; i++) {
+        o = i < cars.length ? cars[i] : obs[i - cars.length];
+        if (o === this) continue;
+        bus = i >= cars.length;
+        // a bus is 12 m long: measure to its rear / along its whole side
+        ahead = bus ? ((o.along - this.along) % L + L * 1.5) % L - L / 2 : o.raceDist - this.raceDist;
+        dl = o.lat - this.lat;
+        if (pass === 0) {
+          if (Math.abs(ahead) < (bus ? 11 : 7) && Math.abs(dl) < (bus ? 4.6 : 4.2)) { if (dl > 0) sideR = true; else sideL = true; }
+          continue;
+        }
+        if (bus) ahead -= 4;
+        // a bus is seen early (it is slow): already lined up behind it, or heading for its lane
+        if (ahead > 0 && ahead < (bus ? 20 + s * 1.3 : 18) && (Math.abs(o.lat - this.lane) < (bus ? 3.4 : 2.7) || (bus && Math.abs(dl) < 3.2))) {
+          var side = o.lat > 0.5 ? -1 : (o.lat < -0.5 ? 1 : (this.lat >= o.lat ? 1 : -1));
+          if ((side > 0 && sideR) || (side < 0 && sideL)) side = -side;
+          goal = o.lat + side * (bus ? 4.3 : 3.6);
+          blocked = true;
+          if (bus) blockedBus = true;
+        }
+        if (ahead > 0 && ahead < follow && (Math.abs(dl) < (bus ? 3.0 : 2.4) || (bus && Math.abs(o.lat - this.lane) < 3.4))) { follow = ahead; followS = o.s; followBus = bus; }
       }
-      if (ahead > 0 && ahead < follow && Math.abs(dl) < 2.4) { follow = ahead; followS = o.s; }
     }
 
     // mistakes: rare for calm drivers; run wide (1) or lift off (2) for a moment
@@ -567,7 +578,7 @@ var Car = (function () {
     // the side we would move to is taken: hold the line for now
     if ((goal > this.lat + 0.3 && sideR) || (goal < this.lat - 0.3 && sideL)) goal = this.lat;
     this.laneGoal = goal;
-    this.lane += (goal - this.lane) * Math.min(1, dt * (blocked ? 1.4 : 0.9));
+    this.lane += (goal - this.lane) * Math.min(1, dt * (blocked ? (blockedBus ? 2.2 : 1.4) : 0.9));
 
     var look = 9 + Math.abs(s) * 0.45;
     Track.pointAt(tr, this.along + look, this.lane, tmpPt);
@@ -584,7 +595,8 @@ var Car = (function () {
     vt *= (this.rubber || 1) * this.paceMod;
     if (this.mistake > 0 && this.mistakeKind === 1) vt *= 1.12;     // came in too fast
     // right behind a slower car: match its speed instead of running into it
-    if (follow < 12 && followS < s) vt = Math.min(vt, followS + (follow - 5) * 0.8);
+    if (followBus && followS < s) vt = Math.min(vt, follow > 6 ? Math.sqrt(followS * followS + 2 * 9 * (follow - 6)) : followS - 1);   // brake in time for a bus
+    else if (follow < 12 && followS < s) vt = Math.min(vt, followS + (follow - 5) * 0.8);
     this.aiGas = s < vt - 0.5 && !(this.mistake > 0 && this.mistakeKind === 2);
     this.aiBrake = s > vt + (follow < 8 ? 1 : 4);
   };

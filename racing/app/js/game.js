@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '0.6.1';
+  var VERSION = '0.7.0';
   var COLORS = [0xe8382f, 0x2f7cf0, 0xf2b922, 0x2fbf62];
   var CSS_COLORS = ['#ff4d4d', '#3d8bff', '#ffc933', '#3ddc84'];
   var AI_NAMES = ['Nika', 'Mari', 'Luka', 'Ana', 'Gio', 'Tako', 'Sandro'];
@@ -19,17 +19,20 @@
       code: 'კოდი', free: 'თავისუფალი', ready: 'დაკავშირებულია', remote: 'პულტი', start: 'რბოლის დასაწყებად: ტელეფონზე „რბოლის დაწყება“ ან პულტზე OK',
       lap: 'წრე', go: 'სტარტი!', wrong: 'საწინააღმდეგო მიმართულება', finish: 'ფინიში', results: 'შედეგები', paused: 'პაუზა',
       pausedHint: '▲ ▼ არჩევა · OK', mResume: 'გაგრძელება', mRestart: 'თავიდან დაწყება', mQuit: 'ლობიში გასვლა', again: 'ახალი რბოლა: OK ან ტელეფონი', boost: 'ბუსტი', noNet: 'ქსელის სერვერი არ ეშვება',
-      connecting: 'ქსელი იტვირთება…', player: 'მოთამაშე', kmh: 'კმ/სთ', nitro: 'ნიტრო!', crash: 'ავარია!', hitIt: 'დაარტყი!', draft: 'სლიპსტრიმი' },
+      connecting: 'ქსელი იტვირთება…', player: 'მოთამაშე', kmh: 'კმ/სთ', nitro: 'ნიტრო!', crash: 'ავარია!', hitIt: 'დაარტყი!', draft: 'სლიპსტრიმი',
+      tracks: { mountain: 'ყაზბეგის ტრასა', tbilisi: 'თბილისის ქუჩები' }, trackHint: '◀ ▶ ტრასის შეცვლა' },
     en: { join: 'Join with your phone', s1: 'The phone must be on the same Wi-Fi', s2: 'Scan the QR code with the camera', s3: 'or open in the browser:',
       code: 'Code', free: 'Free', ready: 'Connected', remote: 'Remote', start: 'To start: “Start race” on a phone or OK on the remote',
       lap: 'Lap', go: 'GO!', wrong: 'Wrong way', finish: 'Finish', results: 'Results', paused: 'Paused',
       pausedHint: '▲ ▼ select · OK', mResume: 'Resume', mRestart: 'Restart race', mQuit: 'Quit to lobby', again: 'New race: OK or phone', boost: 'Boost', noNet: 'The network server does not start',
-      connecting: 'Starting the network…', player: 'Player', kmh: 'km/h', nitro: 'NITRO!', crash: 'Crash!', hitIt: 'Takedown!', draft: 'Slipstream' },
+      connecting: 'Starting the network…', player: 'Player', kmh: 'km/h', nitro: 'NITRO!', crash: 'Crash!', hitIt: 'Takedown!', draft: 'Slipstream',
+      tracks: { mountain: 'Kazbegi Circuit', tbilisi: 'Tbilisi Streets' }, trackHint: '◀ ▶ change track' },
     ru: { join: 'Подключитесь с телефона', s1: 'Телефон должен быть в той же сети Wi-Fi', s2: 'Отсканируйте QR-код камерой', s3: 'или откройте в браузере:',
       code: 'Код', free: 'Свободно', ready: 'Подключён', remote: 'Пульт', start: 'Старт: «Начать гонку» на телефоне или OK на пульте',
       lap: 'Круг', go: 'Старт!', wrong: 'Не туда', finish: 'Финиш', results: 'Результаты', paused: 'Пауза',
       pausedHint: '▲ ▼ выбор · OK', mResume: 'Продолжить', mRestart: 'Начать заново', mQuit: 'Выйти в лобби', again: 'Новая гонка: OK или телефон', boost: 'Буст', noNet: 'Сетевой сервер не запускается',
-      connecting: 'Запуск сети…', player: 'Игрок', kmh: 'км/ч', nitro: 'НИТРО!', crash: 'Авария!', hitIt: 'Сбил!', draft: 'Слипстрим' }
+      connecting: 'Запуск сети…', player: 'Игрок', kmh: 'км/ч', nitro: 'НИТРО!', crash: 'Авария!', hitIt: 'Сбил!', draft: 'Слипстрим',
+      tracks: { mountain: 'Трасса Казбеги', tbilisi: 'Улицы Тбилиси' }, trackHint: '◀ ▶ сменить трассу' }
   };
   var lang = (navigator.language || 'ka').slice(0, 2);
   if (!T[lang]) lang = 'ka';
@@ -46,16 +49,46 @@
   renderer.setScissorTest(true);
 
   var scene = new THREE.Scene();
-  var tr = Track.build('mountain');
-  if (tr.minRadius < tr.wall + 4) console.warn('track: tight bend, radius ' + tr.minRadius.toFixed(1) + ' m');
-  var world = World.build(scene, tr);
   var hemi = new THREE.HemisphereLight(0xdfe9ff, 0x5d6b40, 0.8);
   scene.add(hemi);
   var sun = new THREE.DirectionalLight(0xfff0d8, 0.9);
   sun.position.copy(World.SUN);
   scene.add(sun);
   var fx = Fx.create(scene, CARS);
-  var pickups = Pickups.create(scene, tr);
+
+  /* ---------- tracks: chosen in the lobby (remembered), the scene is rebuilt for each ---------- */
+  var tr = null, world = null, pickups = null, buses = null, trackName = 'mountain';
+  try { trackName = localStorage.getItem('racing.track') || trackName; } catch (e) { /* no storage */ }
+  if (Track.names().indexOf(trackName) < 0) trackName = 'mountain';
+
+  function disposeTree(root) {
+    root.traverse(function (o) {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
+    });
+  }
+  function loadTrack(name) {
+    if (world) { scene.remove(world.group); disposeTree(world.group); }
+    if (pickups) pickups.dispose(scene);
+    if (buses) buses.dispose(scene);
+    trackName = name;
+    try { localStorage.setItem('racing.track', name); } catch (e) { /* no storage */ }
+    tr = Track.build(name);
+    if (tr.minRadius < tr.wall + 4) console.warn('track: tight bend, radius ' + tr.minRadius.toFixed(1) + ' m');
+    world = (tr.style === 'city' ? City : World).build(scene, tr);
+    pickups = Pickups.create(scene, tr);
+    buses = Buses.create(scene, tr);
+    mmBase = null;
+    $('trk').textContent = t.tracks[name] || name;
+  }
+  function nextTrack(dir) {
+    if (state !== 'lobby') return;
+    var names = Track.names(), i = names.indexOf(trackName);
+    loadTrack(names[(i + dir + names.length) % names.length]);
+    setupCars();
+    tellPhones();
+  }
+  loadTrack(trackName);
 
   /* ---------- players & cars ---------- */
   // player: { id (phone id or 'kb'), slot 0..3, bits, online, car }
@@ -145,6 +178,7 @@
     $('pause').className = '';
     $('minimap').style.display = (s === 'race' || s === 'count') ? 'block' : 'none';
     if (s === 'lobby') { Sfx.silence(); lobbyCars(); }
+    $('trkHint').style.visibility = s === 'lobby' ? 'visible' : 'hidden';
     tellPhones();
   }
 
@@ -159,6 +193,7 @@
     raceTime = 0; countT = 3.6; lastCount = 4; order = [];
     warm = 3;   // the first seconds of a race build buffers: not a fair frame rate sample
     pickups.reset();
+    buses.reset();
     Sfx.init(); Sfx.resume();
     setState('count');
   }
@@ -226,6 +261,7 @@
     else if (c === 'resume') { if (paused) resume(); }
     else if (c === 'restart') { if (state === 'race' || state === 'count' || state === 'done') startRace(); }
     else if (c === 'lobby') { if (state !== 'lobby') toLobby(); }
+    else if (c === 'track') nextTrack(1);
   }
   function pause() { paused = true; pauseSel = 0; renderPause(); $('pause').className = 'on'; kbBits = 0; applyKb(); Sfx.silence(); tellPhones(); }
   function resume() { paused = false; $('pause').className = ''; tellPhones(); }
@@ -257,7 +293,7 @@
     // a phone that joined during a race drives in the next one
     var s = c ? state : (state === 'done' ? 'lobby' : (state === 'lobby' ? 'lobby' : 'wait'));
     Net.to(p.id, { t: 'p', n: p.slot + 1, c: CSS_COLORS[p.slot], s: s, paused: paused,
-      pos: c ? c.place || 0 : 0, cars: cars.length, lap: c ? lapOf(c) : 0, laps: tr.laps });
+      pos: c ? c.place || 0 : 0, cars: cars.length, lap: c ? lapOf(c) : 0, laps: tr.laps, tk: trackName });
   }
   function tellPhones() { players.forEach(tellPhone); }
   function lapOf(c) { return Math.max(1, Math.min(tr.laps, Math.floor(c.raceDist / tr.length) + 1)); }
@@ -314,6 +350,7 @@
     }
     if (k === 49 || k === 406) { $('dbg').classList.toggle('on'); return; }   // 1 / blue button: debug line
     if (state === 'lobby' && k === 13) { e.preventDefault(); startRace(); return; }
+    if (state === 'lobby' && (k === 37 || k === 39)) { e.preventDefault(); nextTrack(k === 39 ? 1 : -1); return; }
     if (state === 'done' && k === 13) { startRace(); return; }
     if (KEYS[k]) { e.preventDefault(); kbBits |= KEYS[k]; applyKb(); }
   });
@@ -345,13 +382,14 @@
     var lead = -1e9;
     for (var h = 0; h < players.length; h++) if (players[h].car) lead = Math.max(lead, players[h].car.raceDist);
     slipstream(dt, live);
+    buses.update(dt);
     for (var i = 0; i < cars.length; i++) {
       var c = cars[i];
       if (c.ai && live) {
         // gentle rubber band: AI far ahead of the best human takes bends a bit slower, far behind a bit faster
         var gap = lead - c.raceDist;
         c.rubber = Math.max(0.9, Math.min(1.08, 1 + gap * (c.style ? c.style.band : 0.0015)));
-        c.think(tr, cars, dt, pickups.items);
+        c.think(tr, cars, dt, pickups.items, buses.list);
       }
       var hadBoost = c.boost > 0;
       c.update(dt, tr, c.ai ? live : racing && !c.finished);
@@ -361,6 +399,7 @@
       }
     }
     collide();
+    buses.collide(cars, busHit);
     for (i = 0; i < cars.length; i++) {
       var cc = cars[i];
       if (cc.impact > 5 && !cc.hitShown) {
@@ -473,6 +512,15 @@
     if (ha) Net.to(ha.id, { t: 'buzz', ms: 90 });
     if (hv || ha) Sfx.hit(power);
   }
+  /* driving into a bus: a hard enough hit spins the car (or rolls it) */
+  function busHit(car, nx, nz, speed) {
+    // a computer driver only spins on a real blunder (it cannot see the bus as well as a person)
+    if (state !== 'race' || speed < (car.ai ? 13 : 8)) return;
+    if (!car.knock(nx, nz, speed, speed >= 17)) return;
+    car.crashMsg = 1.6;
+    var hp = humanOf(car);
+    if (hp) { Net.to(hp.id, { t: 'buzz', ms: 260 }); Sfx.hit(speed); }
+  }
   function anyHumanNear(c) {
     for (var i = 0; i < players.length; i++) {
       var o = players[i].car;
@@ -523,14 +571,25 @@
       var v = views[i], c = v.car, cam = v.cam;
       if (!c) continue;
       if (state === 'lobby') {
-        var a = clock * 0.12;
-        var o = Track.pointAt(tr, -20, 0, {});
-        cam.position.set(o.x + Math.cos(a) * 46, 13 + Math.sin(clock * 0.2) * 3, o.z + Math.sin(a) * 46);
-        cam.lookAt(o.x, 1, o.z);
+        if (world.lobbyCam) {
+          // between the houses: drift slowly in front of the grid, looking back at it
+          var p1 = Track.pointAt(tr, 24 + Math.sin(clock * 0.13) * 8, Math.sin(clock * 0.1) * 5, {}), p2 = Track.pointAt(tr, -38, 0, {});
+          cam.position.set(p1.x, 8 + Math.sin(clock * 0.2) * 2, p1.z);
+          cam.lookAt(p2.x, 1.5, p2.z);
+        } else {
+          var a = clock * 0.12;
+          var o = Track.pointAt(tr, -20, 0, {});
+          cam.position.set(o.x + Math.cos(a) * 46, 13 + Math.sin(clock * 0.2) * 3, o.z + Math.sin(a) * 46);
+          cam.lookAt(o.x, 1, o.z);
+        }
         v.yaw = c.heading;
+        v.dark = 0;
         setFov(v, 55);
         continue;
       }
+      // in the tunnel the light goes down (per screen)
+      var dk = world.dark ? world.dark(c.along) : 0;
+      v.dark = (v.dark || 0) + (dk - (v.dark || 0)) * Math.min(1, dt * 6);
       var d = c.heading - v.yaw;
       while (d > Math.PI) d -= Math.PI * 2;
       while (d < -Math.PI) d += Math.PI * 2;
@@ -601,6 +660,11 @@
     mmBase = document.createElement('canvas'); mmBase.width = mmBase.height = S;
     var x = mmBase.getContext('2d');
     x.lineJoin = 'round';
+    if (world.river) {
+      var Za = S - (world.river.z0 * mmS + mmOz), Zb = S - (world.river.z1 * mmS + mmOz);
+      x.fillStyle = 'rgba(70,140,215,0.55)';
+      x.fillRect(0, Math.min(Za, Zb), S, Math.abs(Za - Zb));
+    }
     x.beginPath();
     for (i = 0; i <= tr.n; i++) { var k = i % tr.n, X = S - (tr.px[k] * mmS + mmOx), Z = S - (tr.pz[k] * mmS + mmOz); if (i) x.lineTo(X, Z); else x.moveTo(X, Z); }
     x.strokeStyle = 'rgba(0,0,0,0.55)'; x.lineWidth = 13; x.stroke();
@@ -613,6 +677,11 @@
     var S = mm.width;
     mmx.clearRect(0, 0, S, S);
     mmx.drawImage(mmBase, 0, 0);
+    for (var b = 0; b < buses.list.length; b++) {
+      var bb = buses.list[b], BX = S - (bb.x * mmS + mmOx), BZ = S - (bb.z * mmS + mmOz);
+      mmx.fillStyle = '#1d63c9'; mmx.fillRect(BX - 5, BZ - 5, 10, 10);
+      mmx.lineWidth = 1.5; mmx.strokeStyle = '#fff'; mmx.strokeRect(BX - 5, BZ - 5, 10, 10);
+    }
     for (var i = 0; i < cars.length; i++) {
       var c = cars[i], hp = humanOf(c);
       var X = S - (c.x * mmS + mmOx), Z = S - (c.z * mmS + mmOz);
@@ -634,6 +703,9 @@
       var asp = w / h;
       if (Math.abs(v.cam.aspect - asp) > 1e-3) { v.cam.aspect = asp; v.cam.updateProjectionMatrix(); }
       world.sky.position.copy(v.cam.position);
+      var dkv = v.dark || 0;
+      hemi.intensity = 0.8 * (1 - 0.5 * dkv);
+      sun.intensity = 0.9 * (1 - 0.9 * dkv);
       fx.setViewHeight(h * pr);
       renderer.render(scene, v.cam);
     }
@@ -685,6 +757,7 @@
       var h = dt / steps;
       for (var s = 0; s < steps; s++) step(h);
       fx.update(dt, cars, state === 'race');
+      world.update(dt);
       pickups.update(dt, cars, state === 'race' ? takeNitro : null);
       if (state !== 'lobby') players.forEach(function (p, i) {
         var e = Sfx.engine(p.slot);
@@ -702,11 +775,15 @@
     $('tJoin').textContent = t.join; $('tS1').textContent = t.s1; $('tS2').textContent = t.s2; $('tS3').textContent = t.s3;
     $('tCode').textContent = t.code; $('tStart').textContent = t.start; $('tPaused').textContent = t.paused; $('tPausedHint').textContent = t.pausedHint; renderPause();
     $('qrUrl').textContent = t.connecting;
+    $('trkHint').textContent = t.trackHint;
+    $('trk').textContent = t.tracks[trackName] || trackName;
   }
+  $('trkBox').addEventListener('click', function () { nextTrack(1); });
   texts();
   renderSlots();
   setState('lobby');
   Net.start(onNet);
   requestAnimationFrame(frame);
-  window.Game = { cars: function () { return cars; }, track: tr, pickups: pickups, get players() { return players; }, state: function () { return state; }, start: startRace };
+  window.Game = { cars: function () { return cars; }, get track() { return tr; }, get world() { return world; }, get buses() { return buses; }, get pickups() { return pickups; },
+    get players() { return players; }, state: function () { return state; }, start: startRace, load: function (n) { loadTrack(n); setupCars(); }, renderer: renderer };
 })();

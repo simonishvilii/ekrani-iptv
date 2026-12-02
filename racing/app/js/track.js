@@ -6,6 +6,7 @@
 var Track = (function () {
   'use strict';
 
+  var NAMES;
   var DEFS = {
     // mountain circuit (Kazbegi-like scenery); metres, x right, z forward; the start straight runs along +x
     mountain: {
@@ -14,18 +15,60 @@ var Track = (function () {
       laps: 3,
       pts: [[-200, 0], [-40, 0], [120, 0], [230, 25], [300, 100], [285, 190], [215, 235], [140, 215], [95, 160],
         [30, 150], [-10, 215], [-75, 290], [-170, 300], [-245, 250], [-265, 180], [-232, 128], [-250, 80], [-300, 50], [-310, 15], [-290, -5]]
+    },
+    // Tbilisi street circuit: drawn like a street map, straights and corners (S length; R / L degrees, radius).
+    // The avenue with the start, a hard right, over the river (bridge), along the far bank through a
+    // tunnel under the hill, back over the river and a long sweeper onto the avenue.
+    tbilisi: {
+      style: 'city',
+      hw: 7.5,
+      runoff: 3.5,       // kerb and pavement, then the concrete wall
+      laps: 3,
+      path: [['S', 200], ['R', 90, 28], ['S', 330, 'river'], ['R', 90, 40], ['S', 70], ['L', 30, 70], ['R', 30, 70],
+        ['S', 210, 'tunnel'], ['R', 30, 70], ['L', 30, 70], ['S', 70], ['R', 90, 35], ['S', 330, 'river'], ['R', 90, 55], ['S', 150]],
+      fix: [0, 2]        // these straights (along +x, along +z) are stretched so that the loop closes
     }
   };
 
+  NAMES = Object.keys(DEFS);
+
+  /* a path of straights and arcs from (0, 0) heading +x; points every ~2 m, tagged stretches */
+  function walk(path) {
+    var x = 0, z = 0, a = 0, d = 0, pts = [[0, 0]], marks = [];
+    path.forEach(function (c) {
+      var arc = c[0] !== 'S', len = arc ? c[1] * Math.PI / 180 * c[2] : c[1];
+      var k = arc ? (c[0] === 'R' ? 1 : -1) / c[2] : 0;
+      var steps = Math.max(1, Math.round(len / 2)), h = len / steps, d0 = d;
+      for (var i = 0; i < steps; i++) {
+        a += k * h / 2; x += Math.cos(a) * h; z += Math.sin(a) * h; a += k * h / 2; d += h;
+        pts.push([x, z]);
+      }
+      var tag = arc ? c[3] : c[2];
+      if (tag) marks.push({ tag: tag, d0: d0, d1: d });
+    });
+    return { pts: pts, x: x, z: z, length: d, marks: marks };
+  }
+
+  function pathPoints(def) {
+    var path = def.path.map(function (c) { return c.slice(); });
+    var w = walk(path);
+    path[def.fix[0]][1] -= w.x;
+    path[def.fix[1]][1] -= w.z;
+    w = walk(path);
+    w.pts.pop();   // == the first point
+    return w;
+  }
+
   function build(name) {
-    var def = DEFS[name];
-    var v3 = def.pts.map(function (p) { return new THREE.Vector3(p[0], 0, p[1]); });
+    var def = DEFS[name] || DEFS.mountain;
+    var walked = def.path ? pathPoints(def) : null;
+    var v3 = (walked ? walked.pts : def.pts).map(function (p) { return new THREE.Vector3(p[0], 0, p[1]); });
     var curve = new THREE.CatmullRomCurve3(v3, true, 'centripetal');
     var len = curve.getLength();
     var n = Math.round(len / 3);
     var pts = curve.getSpacedPoints(n);   // n+1 points, last == first
     var tr = {
-      name: name, hw: def.hw, wall: def.hw + def.runoff, laps: def.laps, n: n, length: len, seg: len / n,
+      name: name, style: def.style || 'mountain', hw: def.hw, wall: def.hw + def.runoff, laps: def.laps, n: n, length: len, seg: len / n, sections: [],
       px: new Float32Array(n), pz: new Float32Array(n), tx: new Float32Array(n), tz: new Float32Array(n),
       nx: new Float32Array(n), nz: new Float32Array(n), curv: new Float32Array(n), dist: new Float32Array(n)
     };
@@ -53,6 +96,7 @@ var Track = (function () {
       tr.bend[i] = s / 7;
     }
     tr.minRadius = minR;
+    if (walked) tr.sections = walked.marks.map(function (m) { var f = len / walked.length; return { tag: m.tag, d0: m.d0 * f, d1: m.d1 * f }; });
     return tr;
   }
 
@@ -87,6 +131,10 @@ var Track = (function () {
   /* ---------- mesh ---------- */
 
   function Builder() { this.pos = []; this.col = []; }
+  Builder.prototype.tri = function (a, b, c, color) {
+    this.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    for (var k = 0; k < 3; k++) this.col.push(color.r, color.g, color.b);
+  };
   Builder.prototype.quad = function (a, b, c, d, color) {
     // a b c d: [x,y,z], counter-clockwise seen from where it should face
     this.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2]);
@@ -185,5 +233,5 @@ var Track = (function () {
     }
   }
 
-  return { build: build, locate: locate, pointAt: pointAt, roadMesh: roadMesh, Builder: Builder, shade: shade };
+  return { names: function () { return NAMES; }, build: build, locate: locate, pointAt: pointAt, roadMesh: roadMesh, Builder: Builder, shade: shade, checker: checker };
 })();

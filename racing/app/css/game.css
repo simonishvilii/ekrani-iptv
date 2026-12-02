@@ -10,6 +10,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0f1a; c
 .brand b { display: block; font-size: 112px; font-weight: 700; letter-spacing: 10px; font-style: italic; line-height: 1;
   background: linear-gradient(180deg, #fff 30%, #ffd9a8); -webkit-background-clip: text; color: transparent; }
 .brand span { display: block; margin-top: 8px; font-size: 30px; font-weight: 600; letter-spacing: 6px; text-transform: uppercase; color: #e9f0ff; opacity: 0.9; }
+.brand span#trk { text-transform: none; letter-spacing: 2px; font-size: 34px; }
+.brand em { display: block; margin-top: 10px; font-size: 24px; font-style: normal; font-weight: 600; color: #9fb4d8; }
 .panel { position: absolute; right: 60px; top: 60px; bottom: 60px; width: 760px; padding: 44px 48px; border-radius: 28px;
   background: rgba(10, 16, 30, 0.78); box-shadow: 0 20px 60px rgba(0,0,0,0.4); display: flex; flex-direction: column; }
 .panel h1 { font-size: 46px; font-weight: 700; margin-bottom: 28px; }
