@@ -175,12 +175,20 @@
 
   var active = false;
   function paint() {
-    var els = listEl.querySelectorAll('.s-row');
+    var els = listEl.querySelectorAll('.s-row'), cur = null;
     for (var i = 0; i < els.length; i++) {
       var on = +els[i].getAttribute('data-i') === idx;
       els[i].classList.toggle('focused', on && active);
-      if (on && active && els[i].scrollIntoView) els[i].scrollIntoView({ block: 'nearest' });
+      if (on) cur = els[i];
     }
+    if (!cur || !active || !cur.scrollIntoView) return;
+    // the info rows right under the focused one (version → start-up and channel change times) cannot be
+    // focused themselves: bring them into view too, or the list never scrolls down to them
+    var last = idx;
+    while (rows[last + 1] && rows[last + 1].type === 'info') last++;
+    var tail = last > idx ? listEl.querySelector('.s-row[data-i="' + last + '"]') : null;
+    if (tail) tail.scrollIntoView({ block: 'nearest' });
+    cur.scrollIntoView({ block: 'nearest' });
   }
 
   function change(dir) {
