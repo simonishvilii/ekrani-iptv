@@ -25,14 +25,14 @@
   }
 
   /* the yt.html iframe, with the YT.Player methods this file uses */
-  function Host(base, id, start, h) {
+  function Host(base, id, start, q, h) {
     var self = this;
     this.t = 0; this.d = 0; this.s = -1;
     var f = this.frame = document.createElement('iframe');
     f.setAttribute('allow', 'autoplay; encrypted-media');
     f.setAttribute('tabindex', '-1');
     f.setAttribute('frameborder', '0');
-    f.src = base + '/yt.html?v=' + encodeURIComponent(id) + '&start=' + Math.floor(start || 0) + '&h=' + (+Store.get('ytQuality') || 0);
+    f.src = base + '/yt.html?v=' + encodeURIComponent(id) + '&start=' + Math.floor(start || 0) + '&h=' + (q || 0);
     this.onMsg = function (e) {
       if (e.source !== f.contentWindow) return;
       var m;
@@ -198,13 +198,37 @@
   function onError(e) {
     var code = e && e.data;
     if (code === 2 || code === 100) { setMsg(I18n.t('yt_gone') + ' (' + code + ')'); busy(false); return; }
+    // 5 = the TV's browser cannot decode the stream YouTube switched to (4K on the LG's web engine):
+    // the same video again from the same place one quality lower, and that quality is kept for the next ones
+    if (code === 5 && cur && cur.q && cur.base) {
+      var lower = { 2160: 1080, 1080: 720, 720: 0 }[cur.q];
+      if (lower == null) lower = 0;
+      cur.q = lower;
+      Store.set('ytQuality', lower);
+      U.toast(I18n.t('yt_lowered') + ': ' + (lower ? lower + 'p' : I18n.t('yt_q_auto')), 5000);
+      var at = t() || cur.startAt;
+      try { if (yt) yt.destroy(); } catch (e) { /* ignore */ }
+      yt = null;
+      busy(true);
+      startHost(cur, at);
+      return;
+    }
     fallback('YouTube ' + code);
+  }
+
+  function startHost(c, at) {
+    yt = new Host(c.base, c.id, at, c.q, {
+      onReady: function () { keepFocus(); },
+      onState: onState,
+      onError: onError
+    });
+    keepFocus();
   }
 
   function play(o) {
     if (cur) close(true);
     if (window.Player && Player.mode && Player.mode() !== 'hidden') Player.stop();
-    cur = { id: o.id, title: o.title || '', posKey: o.posKey, meta: o.meta, startAt: o.startAt || 0, onEnded: o.onEnded, onClose: o.onClose, started: false, seekTo: null };
+    cur = { id: o.id, title: o.title || '', posKey: o.posKey, meta: o.meta, startAt: o.startAt || 0, onEnded: o.onEnded, onClose: o.onClose, started: false, seekTo: null, q: +Store.get('ytQuality') || 0 };
     if (!layer) build();
     layer.style.display = '';
     busy(true);
@@ -215,12 +239,8 @@
       if (cur !== c) return;
       var box = document.getElementById('yt-frame');
       if (!box) { box = el('div', ''); box.id = 'yt-frame'; layer.insertBefore(box, layer.firstChild); }
-      yt = new Host(base, c.id, c.startAt, {
-        onReady: function () { keepFocus(); },
-        onState: onState,
-        onError: onError
-      });
-      keepFocus();
+      c.base = base;
+      startHost(c, c.startAt);
       clearTimeout(startTimer);
       startTimer = setTimeout(function () { if (cur === c && !c.started) fallback(I18n.t('yt_timeout')); }, START_MS);
       clearInterval(saveTimer);

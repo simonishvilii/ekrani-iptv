@@ -29,7 +29,7 @@
     msg = document.getElementById('videoMsg');
     overlay = document.getElementById('playerOverlay');
 
-    video.addEventListener('playing', function () { setBusy(false); hideMsg(); retries = 0; skips = 0; quick = false; App.bootMark('playing'); swDone(); });
+    video.addEventListener('playing', function () { setBusy(false); hideMsg(); retries = 0; skips = 0; quick = false; App.bootMark('playing'); swDone(); if (cur && isTs(cur.url) && Store.get('tsFails')) Store.set('tsFails', 0); });
     // network back (after switching the TV on, Wi-Fi needs a few seconds): continue at once
     window.addEventListener('online', function () {
       if (!netWait || !cur) return;
@@ -109,14 +109,14 @@
   }
 
   function onError() {
-    if (!cur && warmUrl) { warmUrl = null; return; }   // boot start failed: playLive loads again
+    if (!cur && warmUrl) { if (isTs(warmUrl)) tsFailed(); warmUrl = null; return; }   // boot start failed: playLive loads again
     if (!cur || !video.getAttribute('src')) return;
     setBusy(false);
     // no network yet: wait for it instead of spending the retries
     if (navigator.onLine === false) { waitNet(0); return; }
     // an MPEG-TS stream that does not play: straight to the channel's HLS address (no retries on TS)
     var tsAlt = cur.type === 'live' && !triedAlt && isTs(cur.url) && Data.altLiveUrl(cur.ch);
-    if (tsAlt) { triedAlt = true; if (sw) sw.ts = 2; load(tsAlt); return; }
+    if (tsAlt) { triedAlt = true; if (sw) sw.ts = 2; tsFailed(); load(tsAlt); return; }
     // one fast retry first: right after power-on the first request often fails
     if (!quick && retries === 0) {
       quick = true;
@@ -155,6 +155,15 @@
   /* ---------- channel change timing ----------
      Each change is timed (key → picture) and kept for Settings → About, HLS and MPEG-TS apart. */
   function isTs(url) { return /\/mpegts(\?|$)|\.ts(\?|$)/i.test(url || ''); }
+  /* MPEG-TS that does not play on this TV twice in a row: back to HLS for good (the setting shows it) */
+  function tsFailed() {
+    var n = (Store.get('tsFails') || 0) + 1;
+    Store.set('tsFails', n);
+    if (n < 2 || Store.get('streamFormat') !== 'ts') return;
+    Store.set('tsFails', 0);
+    Store.set('streamFormat', 'm3u8');
+    U.toast(I18n.t('ts_off'), 7000);
+  }
   function swStart(url) {
     sw = { t0: Date.now(), ts: isTs(url) ? 1 : 0 };   // 2: MPEG-TS failed, HLS played instead
   }

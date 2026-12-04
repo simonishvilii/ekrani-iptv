@@ -3,7 +3,7 @@
   'use strict';
   var K = U.KEY;
 
-  var VERSION = '1.3.33';
+  var VERSION = '1.3.34';
 
   var NAV = [
     { id: 'live', icon: 'live', screen: function () { return Live; } },
@@ -429,7 +429,9 @@
         if (!Store.active()) { welcome(); return; }
         // start the last channel's stream right away; the playlist, guide and screens load meanwhile
         var lp = Store.get('autoplay') && Store.lastPlay();
-        if (lp && lp.url && lp.key === Store.lastChannel() && !Store.isLocked(lp.group)) Player.warm(lp.url);
+        // (not a Flussonic MPEG-TS address once the format is HLS again: playLive would replace it at once)
+        var tsGone = lp && /\/mpegts(\?|$)/i.test(lp.url || '') && Store.get('streamFormat') !== 'ts';
+        if (lp && lp.url && !tsGone && lp.key === Store.lastChannel() && !Store.isLocked(lp.group)) Player.warm(lp.url);
         App.reload(false, true);
       }
       if (Store.get('localPlGone') || Store.playlist(Store.LOCAL_ID)) go();
