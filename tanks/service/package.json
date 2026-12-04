@@ -1,0 +1,7 @@
+{
+  "name": "com.ekrani.tanks.service",
+  "version": "0.1.0",
+  "description": "Tanks LAN server for phone controllers",
+  "main": "index.js",
+  "license": "MIT"
+}

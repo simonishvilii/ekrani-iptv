@@ -1,0 +1,10 @@
+{
+  "id": "com.ekrani.tanks.service",
+  "description": "Tanks LAN server",
+  "services": [
+    {
+      "name": "com.ekrani.tanks.service",
+      "description": "Serves the phone controller page and relays phone input to the game"
+    }
+  ]
+}

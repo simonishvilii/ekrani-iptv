@@ -1,0 +1,17 @@
+{
+  "id": "com.ekrani.tanks",
+  "version": "0.1.0",
+  "vendor": "Ekrani",
+  "type": "web",
+  "main": "index.html",
+  "title": "Tanks",
+  "icon": "img/icon.png",
+  "largeIcon": "img/largeIcon.png",
+  "bgColor": "#1a2216",
+  "iconColor": "#1a2216",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": false,
+  "screenSaverProperties": { "preferredType": 2 },
+  "requiredPermissions": ["time.query", "activity.operation"]
+}

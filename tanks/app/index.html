@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Tanks</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="css/fonts.css">
+  <link rel="stylesheet" href="css/game.css">
+</head>
+<body>
+  <canvas id="gl"></canvas>
+
+  <div id="hud">
+    <div class="side" id="side0"></div>
+    <div class="side right" id="side1"></div>
+  </div>
+  <div id="banner"></div>
+
+  <div id="lobby" class="on">
+    <div class="left">
+      <div class="brand"><b>TANKS</b><span>ტანკები</span></div>
+      <div class="box">
+        <div class="hint" id="mapHint"></div>
+        <div id="mapCards"></div>
+        <div id="levels"><span id="tLevel"></span><div id="lvChips"></div></div>
+        <div id="mode"></div>
+        <div id="rules"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h1 id="tJoin"></h1>
+      <div class="row">
+        <canvas id="qr" width="260" height="260"></canvas>
+        <div class="how">
+          <p>1. <span id="tS1"></span></p>
+          <p>2. <span id="tS2"></span></p>
+          <p>3. <span id="tS3"></span></p>
+          <div id="qrUrl" class="url"></div>
+          <div class="code"><span id="tCode"></span> <b id="qrCode">····</b></div>
+        </div>
+      </div>
+      <div id="slots"></div>
+      <p id="tStart" class="hint2"></p>
+    </div>
+  </div>
+
+  <div id="pause"><h2 id="tPaused"></h2><div id="pmenu"></div><p id="tPausedHint"></p></div>
+  <div id="results"></div>
+  <div id="dbg"></div>
+
+  <script src="js/lib/three.min.js"></script>
+  <script src="js/lib/qrcode.js"></script>
+  <script src="js/maps.js"></script>
+  <script src="js/sim.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/models.js"></script>
+  <script src="js/arena.js"></script>
+  <script src="js/fx.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/net.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
