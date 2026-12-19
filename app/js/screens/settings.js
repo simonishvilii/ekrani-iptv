@@ -125,7 +125,7 @@
       out.push({ type: 'info', label: I18n.t('expires'), value: exp ? exp.toLocaleDateString() : '∞' });
       out.push({ type: 'info', label: I18n.t('connections'), value: (ui.active_cons || 0) + ' / ' + (ui.max_connections || '?') });
     }
-    out.push({ type: 'action', id: 'upd_check', label: 'Ekrani IPTV ' + I18n.t('version') + ' ' + Update.label(), value: I18n.t('upd_check') });
+    out.push({ type: 'action', id: 'upd_check', label: 'OnTV ' + I18n.t('version') + ' ' + Update.label(), value: I18n.t('upd_check') });
     var bt = App.bootTimes;
     if (bt.playing != null) {
       // where the last start-up spent its time: playlist ready / screens built / picture on

@@ -154,4 +154,4 @@ http.createServer((req, res) => {
     if (err) return send(404, 'text/plain', 'not found');
     send(200, TYPES[path.extname(file)] || 'application/octet-stream', data);
   });
-}).listen(PORT, () => console.log('Ekrani dev server: http://localhost:' + PORT));
+}).listen(PORT, () => console.log('OnTV dev server: http://localhost:' + PORT));

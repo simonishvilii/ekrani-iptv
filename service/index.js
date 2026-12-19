@@ -1,5 +1,5 @@
 /*
- * Ekrani IPTV – network helper service (runs on the TV, Node.js).
+ * OnTV – network helper service (runs on the TV, Node.js).
  *
  * Some IPTV servers do not send CORS headers, so the web app cannot read
  * playlists / EPG directly. The app then asks this service to download the
@@ -54,7 +54,7 @@ try {
   service.activityManager.idleTimeout = 60;
 } catch (e) { /* older webos-service */ }
 
-var UA = 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0 Safari/537.36 EkraniIPTV/1.0';
+var UA = 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0 Safari/537.36 OnTV/1.0';
 
 var store = {};
 var jobs = {};

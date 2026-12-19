@@ -1,7 +1,7 @@
 {
   "id": "com.ekrani.tanks",
   "version": "0.1.0",
-  "vendor": "Ekrani",
+  "vendor": "OnTV",
   "type": "web",
   "main": "index.html",
   "title": "Tanks",

@@ -1,6 +1,6 @@
 {
   "id": "com.ekrani.iptv.service",
-  "description": "Ekrani IPTV network helper",
+  "description": "OnTV network helper",
   "services": [
     {
       "name": "com.ekrani.iptv.service",

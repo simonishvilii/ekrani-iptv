@@ -1,10 +1,10 @@
-# Ekrani IPTV — IPTV პლეერი LG webOS და Android TV ტელევიზორებისთვის
+# OnTV — IPTV პლეერი LG webOS და Android TV ტელევიზორებისთვის
 
 საკუთარი IPTV აპი LG webOS 6 ტელევიზორისთვის (შემოწმებულია OLED55B1PVA-ის პარამეტრებზე, webOS 6.6, 1920×1080) და Android TV / Google TV ტელევიზორებისთვის (Xiaomi Mi TV, TCL და სხვ., Android 5+).
 ფუნქციებით Televizo-ს მსგავსია, მაგრამ კოდი, დიზაინი და აიქონი სრულიად ახალია.
 APK-ს კოდი გამოყენებული არ არის.
 
-**ვერსია 1.3.34.** პაკეტი იქმნება `npm run build`-ით: `dist/com.ekrani.iptv_1.3.34_all.ipk` (dist/ GitHub-ზე არ იტვირთება).
+**ვერსია 1.3.35.** პაკეტი იქმნება `npm run build`-ით: `dist/com.ekrani.iptv_1.3.35_all.ipk` (dist/ GitHub-ზე არ იტვირთება).
 
 **Android TV:** მზა APK — ტელევიზორის Downloader-ში აკრიფეთ **`is.gd/ekrani`** — [apk/ekrani-iptv.apk](https://raw.githubusercontent.com/simonishvilii/ekrani-iptv/main/apk/ekrani-iptv.apk) (იხ. [1ა](#1ა-android-tv--google-tv-ზე-დაყენება)).
 
@@ -22,10 +22,10 @@ APK-ს კოდი გამოყენებული არ არის.
    - Host: ტელევიზორის IP
    - Passphrase: Developer Mode აპში ნაჩვენები კოდი
 4. აირჩიეთ ტელევიზორი, დააჭირეთ **Install** და მიუთითეთ ფაილი:
-   `dist\com.ekrani.iptv_1.3.34_all.ipk`
+   `dist\com.ekrani.iptv_1.3.35_all.ipk`
 
    ახალი ვერსია ძველს ზემოდან ეყენება, წაშლა საჭირო არ არის.
-5. აპი გამოჩნდება ტელევიზორის აპების სიაში, სახელით **Ekrani IPTV**.
+5. აპი გამოჩნდება ტელევიზორის აპების სიაში, სახელით **OnTV**.
 
 > ⚠️ **Developer Mode-ს ვადა აქვს.** დარჩენილი დრო ჩანს Developer Mode აპში.
 > თუ ვადა ამოიწურა, დეველოპერული აპები ტელევიზორიდან იშლება.
@@ -41,10 +41,10 @@ APK-ს კოდი გამოყენებული არ არის.
 3. Downloader-ში ჩაწერეთ მოკლე ბმული **`is.gd/ekrani`**
    (სრული ბმული: `https://raw.githubusercontent.com/simonishvilii/ekrani-iptv/main/apk/ekrani-iptv.apk`).
    ჩამოტვირთვის შემდეგ დააჭირეთ **Install**.
-4. აპი გამოჩნდება აპების სიაში სახელით **Ekrani IPTV**.
+4. აპი გამოჩნდება აპების სიაში სახელით **OnTV**.
 
 - ფლეილისტის დამატება და ტელეფონიდან შეყვანა (QR) ისევე მუშაობს, როგორც webOS-ზე.
-- **განახლებები:** აპი თავად ამოწმებს ახალ APK-ს (`apk/android.json`) და ახალ ვერსიას გთავაზობთ; **კი** ჩამოტვირთავს და Android-ის დაყენების ფანჯარას გახსნის. პირველად Android-მა შეიძლება „უცნობი წყაროების“ ნებართვა Ekrani IPTV-სთვისაც მოითხოვოს. JS/CSS-ის მცირე განახლებები (`ota/`) ისევე მოდის, როგორც webOS-ზე.
+- **განახლებები:** აპი თავად ამოწმებს ახალ APK-ს (`apk/android.json`) და ახალ ვერსიას გთავაზობთ; **კი** ჩამოტვირთავს და Android-ის დაყენების ფანჯარას გახსნის. პირველად Android-მა შეიძლება „უცნობი წყაროების“ ნებართვა OnTV-სთვისაც მოითხოვოს. JS/CSS-ის მცირე განახლებები (`ota/`) ისევე მოდის, როგორც webOS-ზე.
 - ვიდეოს უკრავს ExoPlayer (Media3): HLS, MPEG-TS, MP4, DASH. აუდიო ბილიკები და სუბტიტრები იცვლება ისევე, როგორც webOS-ზე.
 
 ---

@@ -9,7 +9,7 @@
 <body>
 <div id="p"></div>
 <script>
-/* Ekrani IPTV: YouTube player host. Served over http://127.0.0.1 by the app's service, so YouTube
+/* OnTV: YouTube player host. Served over http://127.0.0.1 by the app's service, so YouTube
    gets a proper Referer (the app itself runs from file://, which YouTube rejects with error 153).
    The app drives it with postMessage: {cmd: 'play' | 'pause' | 'seek', t}. It reports
    {ev: 'ready' | 'state' | 'error' | 'time', ...} back. */

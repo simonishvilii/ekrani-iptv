@@ -30,7 +30,7 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-/* Ekrani IPTV for Android TV: the same web app as on webOS (assets/app, copied by tools/build-android.js),
+/* OnTV for Android TV: the same web app as on webOS (assets/app, copied by tools/build-android.js),
    in a WebView. What webOS gives the app natively comes from here instead:
    - the luna bus (PalmServiceBridge) with the network service -> Service
    - the TV's video player -> ExoPlayer (VideoController), under the transparent page
@@ -84,12 +84,12 @@ class MainActivity : Activity() {
         s.setSupportZoom(false)
         s.builtInZoomControls = false
         s.displayZoomControls = false
-        s.userAgentString = s.userAgentString + " EkraniAndroid/" + BuildConfigVersion.name(this)
+        s.userAgentString = s.userAgentString + " OnTVAndroid/" + BuildConfigVersion.name(this)
 
         web.addJavascriptInterface(Native(), "EkraniNative")
         web.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
-                Log.d("Ekrani", "${m.messageLevel()} ${m.message()} (${m.sourceId()?.substringAfterLast('/')}:${m.lineNumber()})")
+                Log.d("OnTV", "${m.messageLevel()} ${m.message()} (${m.sourceId()?.substringAfterLast('/')}:${m.lineNumber()})")
                 return true
             }
             // no grey "play" picture for <video> elements without a frame
@@ -239,7 +239,7 @@ class MainActivity : Activity() {
                 } catch (e: Service.ServiceError) {
                     e.extra.put("returnValue", false).put("errorText", e.message)
                 } catch (e: Throwable) {
-                    Log.w("Ekrani", "service $uri failed", e)
+                    Log.w("OnTV", "service $uri failed", e)
                     val msg = e.message
                     JSONObject().put("returnValue", false).put("errorText",
                         if (msg.isNullOrEmpty()) e.javaClass.simpleName else if (e is java.net.UnknownHostException) "host not found: $msg" else msg)

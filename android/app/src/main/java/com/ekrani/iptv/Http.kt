@@ -20,7 +20,7 @@ import javax.net.ssl.X509TrustManager
 /* HTTP GET as the webOS service does it (service/index.js): redirects followed by hand (also http <-> https),
    any certificate accepted (IPTV panels often have broken ones), gzip undone, including a gzip file body (.xml.gz). */
 object Http {
-    const val UA = "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 EkraniIPTV/1.0"
+    const val UA = "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 OnTV/1.0"
 
     private val trustAll: SSLSocketFactory by lazy {
         val tm = object : X509TrustManager {

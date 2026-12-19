@@ -27,7 +27,7 @@ d = ImageDraw.Draw(img)
 font_path = "C:/Windows/Fonts/segoeuib.ttf"
 big = ImageFont.truetype(font_path, 40 * K)
 small = ImageFont.truetype(font_path.replace("segoeuib", "segoeui"), 24 * K)
-d.text((146 * K, 52 * K), "Ekrani", font=big, fill=(255, 255, 255, 255))
+d.text((146 * K, 52 * K), "OnTV", font=big, fill=(255, 255, 255, 255))
 d.text((148 * K, 100 * K), "IPTV", font=small, fill=(138, 151, 173, 255))
 os.makedirs(os.path.join(RES, "drawable-xhdpi"), exist_ok=True)
 img.resize((W, H), Image.LANCZOS).save(os.path.join(RES, "drawable-xhdpi", "banner.png"))

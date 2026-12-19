@@ -1,4 +1,4 @@
-/* Ekrani IPTV on Android: gives the webOS web app what the TV gives it, from the Android app (window.EkraniNative).
+/* OnTV on Android: gives the webOS web app what the TV gives it, from the Android app (window.EkraniNative).
    Loaded before js/boot.js (tools/build-android.js puts it into index.html). It is part of the APK, not of the
    over-the-air updates, so the app's own code only feature-checks (window.EkraniAndroid).
    - PalmServiceBridge: the luna calls go to the Kotlin service (same methods as service/index.js)

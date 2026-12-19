@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "EkraniIPTV"
+rootProject.name = "OnTV"
 include(":app")

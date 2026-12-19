@@ -3,7 +3,7 @@
   'use strict';
   var K = U.KEY;
 
-  var VERSION = '1.3.34';
+  var VERSION = '1.3.35';
 
   var NAV = [
     { id: 'live', icon: 'live', screen: function () { return Live; } },
@@ -21,7 +21,7 @@
 
   function buildSidebar() {
     sidebar = document.getElementById('sidebar');
-    var h = '<div class="brand"><span class="brand-mark">' + U.icon('tv') + '</span><span class="brand-name">Ekrani</span></div><div class="nav">';
+    var h = '<div class="brand"><span class="brand-mark">' + U.icon('tv') + '</span><span class="brand-name">OnTV</span></div><div class="nav">';
     NAV.forEach(function (n, i) {
       h += '<div class="nav-item" data-i="' + i + '">' + U.icon(n.icon) + '<span>' + U.esc(I18n.t(n.id)) + '</span></div>';
     });
