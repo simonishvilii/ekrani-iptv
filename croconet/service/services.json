@@ -1,0 +1,10 @@
+{
+  "id": "com.croconet.crocotv.service",
+  "description": "Croconet network helper",
+  "services": [
+    {
+      "name": "com.croconet.crocotv.service",
+      "description": "Downloads the croconet.cam API without browser CORS limits"
+    }
+  ]
+}

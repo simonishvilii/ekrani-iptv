@@ -1,0 +1,17 @@
+{
+  "id": "com.croconet.crocotv",
+  "version": "1.0.0",
+  "vendor": "Croconet",
+  "type": "web",
+  "main": "index.html",
+  "title": "Croconet",
+  "icon": "img/icon.png",
+  "largeIcon": "img/largeIcon.png",
+  "bgColor": "#1d1d1d",
+  "iconColor": "#009c7c",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": false,
+  "supportTouchMode": "full",
+  "requiredPermissions": ["time.query", "activity.operation"]
+}

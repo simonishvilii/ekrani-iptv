@@ -14,3 +14,5 @@ android/app/src/main/assets/
 !apk/ekrani-iptv.apk
 # private playlist shipped only in local test builds (never in git, the published APK or ota/)
 app/local/
+# Croconet: TMDB token stays local (copied into builds, never into git)
+croconet/app/js/secrets.js
