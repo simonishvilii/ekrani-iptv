@@ -17,6 +17,9 @@ var Player = (function () {
   var idleTimer = 0, saveTimer = 0, adTimer = 0, loadTimer = 0;
   var seekTarget = null, seekTimer = 0, seekStep = 10, lastSeekKey = 0;
   var speed = 1, pendingPos = 0, variants = null, triedSources = {}, loadToken = 0;
+  // recovery: did the current source play, how often it was resumed, when the picture last moved
+  var loadUrl = '', playedOk = false, proxyChecked = false, recoverCount = 0, recoverAt = 0;
+  var lastT = 0, lastProgress = 0, stallTimer = null;
   var adState = null;
 
   function build() {
@@ -48,6 +51,8 @@ var Player = (function () {
     video.addEventListener('loadedmetadata', onMeta);
     video.addEventListener('ended', onEnded);
     video.addEventListener('error', onError);
+    video.addEventListener('playing', function () { if (mode === 'content') playedOk = true; lastProgress = Date.now(); });
+    video.addEventListener('play', function () { lastProgress = Date.now(); });
     bar.addEventListener('nav:blur', function () { if (seekTarget != null) commitSeek(); });
   }
 
@@ -133,6 +138,11 @@ var Player = (function () {
 
   function onTime() {
     if (mode !== 'content') { if (mode === 'ad') adTick(); return; }
+    if (video.currentTime && video.currentTime !== lastT) {
+      lastT = video.currentTime;
+      lastProgress = Date.now();
+      if (recoverCount && lastT > recoverAt + 120) recoverCount = 0;   // it runs again for good
+    }
     var d = duration(), t = seekTarget != null ? seekTarget : video.currentTime;
     curEl.textContent = U.time(t);
     durEl.textContent = U.time(d);
@@ -209,9 +219,13 @@ var Player = (function () {
 
   function load(url, pos) {
     clearTimeout(loadTimer);
+    if (!url) { busy(false); msg('ვიდეო ჯერ არ არის ხელმისაწვდომი'); return; }
     msg('');
     busy(true);
     pendingPos = pos || 0;
+    if (url !== loadUrl) playedOk = false;   // a reload of the same source keeps its "it played" mark
+    loadUrl = url;
+    lastProgress = Date.now();
     triedSources[url] = true;
     var token = ++loadToken;
     Api.stream(url).then(function (playUrl) {
@@ -230,8 +244,23 @@ var Player = (function () {
     if (mode === 'ad') return endAd();
     if (mode !== 'content') return;
     clearTimeout(loadTimer);
+    var pos = video.currentTime || lastT || pendingPos || 0;
+    /*
+     * It was playing, so the source is fine and the connection broke off (or the TV's service was
+     * restarted): make sure the proxy runs and carry on from the same spot. A source that never
+     * played gets one such retry too, before the other sources.
+     */
+    if ((playedOk && recoverCount < 4) || !proxyChecked) {
+      if (playedOk) { recoverCount++; recoverAt = pos; App.toast('კავშირი შეწყდა, ვაგრძელებ…'); }
+      else proxyChecked = true;
+      busy(true);
+      var token = ++loadToken, url = loadUrl;
+      Api.checkProxy().then(function () {
+        if (token === loadToken && mode === 'content') load(url, pos);
+      });
+      return;
+    }
     // try another language / quality before giving up
-    var pos = video.currentTime || pendingPos || 0;
     for (var i = 0; i < item.langs.length; i++) {
       var qs = item.langs[i].qualities;
       for (var j = 0; j < qs.length; j++) {
@@ -243,8 +272,23 @@ var Player = (function () {
       }
     }
     busy(false);
-    msg('ვიდეო ვერ ჩაიტვირთა. სცადეთ მოგვიანებით.');
+    var text = 'ვიდეო ვერ ჩაიტვირთა. სცადეთ მოგვიანებით.';
+    var code = video.error ? video.error.code : 0;
+    msg(text);
     showUi();
+    // a short note of what failed (video error code, the TV service's state), for a report
+    Api.checkProxy().then(function (r) {
+      if (mode !== 'content' || msgEl.textContent !== text) return;
+      var s = r ? 'სერვისი ' + Math.round(r.uptime / 60) + ' წთ · მოთხოვნა ' + r.requests + ' · შეცდომა ' + r.errors +
+        (r.last && r.last.length ? ' · ' + r.last[r.last.length - 1] : '') : 'სერვისი არ პასუხობს';
+      msg(text + '\n' + 'კოდი ' + code + ' · ' + s);
+    });
+  }
+
+  /* playing but the picture has not moved for long: treat it like an error (the stream hangs) */
+  function watchStall() {
+    if (mode !== 'content' || !playedOk || video.paused || seekTarget != null) { lastProgress = Date.now(); return; }
+    if (Date.now() - lastProgress > 30000) { lastProgress = Date.now(); onError(); }
   }
 
   function onEnded() {
@@ -341,6 +385,9 @@ var Player = (function () {
     mode = 'content';
     triedSources = {};
     variants = null;
+    loadUrl = ''; playedOk = false; proxyChecked = false; recoverCount = 0; lastT = 0;
+    clearInterval(stallTimer);
+    stallTimer = setInterval(watchStall, 5000);
     renderControls();
     titleEl.textContent = item.title;
     var url = currentUrl();
@@ -574,6 +621,7 @@ var Player = (function () {
     seekTarget = null;
     mode = 'off';
     loadToken++;
+    clearInterval(stallTimer);
     try { video.pause(); } catch (e) { /* ignore */ }
     video.removeAttribute('src');
     try { video.load(); } catch (e) { /* ignore */ }

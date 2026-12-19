@@ -19,8 +19,8 @@ var UA = 'Mozilla/5.0 (Linux; Android 12) CrocoTV/1.46';
 var ALLOWED = /(^|\.)(croco\.cam|croconet\.cam)$/i;
 
 var agents = {
-  'http:': new http.Agent({ keepAlive: true, maxSockets: 8 }),
-  'https:': new https.Agent({ keepAlive: true, maxSockets: 8 })
+  'http:': new http.Agent({ keepAlive: true, maxSockets: 24 }),
+  'https:': new https.Agent({ keepAlive: true, maxSockets: 24 })
 };
 
 /* the path the player asks for: keeps the real file name, so the extension says what it is */
@@ -42,11 +42,31 @@ function rewrite(text, base) {
   }).join('\n');
 }
 
+/* what the service reports in ping, to tell on the TV what went wrong */
+var stats = { started: Date.now(), requests: 0, active: 0, retries: 0, errors: 0, last: [] };
+function note(text) {
+  stats.errors++;
+  stats.last.push(new Date().toISOString().slice(11, 19) + ' ' + text);
+  if (stats.last.length > 12) stats.last.shift();
+}
+
+/*
+ * GET with the croconet headers and redirects. cb(err, res, finalUrl, req) is called once.
+ * Only the wait for the answer has a time limit: once the body flows, the player may read it
+ * slowly (its buffer is full), and a quiet connection then is normal.
+ */
 function upstream(url, range, hops, cb) {
   var u = urlLib.parse(url);
   var lib = u.protocol === 'http:' ? http : https;
   var headers = { 'User-Agent': UA, 'Referer': REFERER, 'Origin': ORIGIN, 'Accept': '*/*' };
   if (range) headers.Range = range;
+  var called = false;
+  function once(err, res, finalUrl, r) {
+    if (called) return;
+    called = true;
+    clearTimeout(timer);
+    cb(err, res, finalUrl, r);
+  }
   var req = lib.request({
     protocol: u.protocol, hostname: u.hostname, port: u.port, path: u.path, method: 'GET',
     headers: headers, agent: agents[u.protocol]
@@ -54,14 +74,18 @@ function upstream(url, range, hops, cb) {
     var loc = res.headers.location;
     if (res.statusCode >= 300 && res.statusCode < 400 && loc && hops < 5) {
       res.resume();
+      clearTimeout(timer);
+      called = true;
       var next = urlLib.resolve(url, loc);
       if (!ALLOWED.test(urlLib.parse(next).hostname || '')) return cb(new Error('redirect to another host'));
       return upstream(next, range, hops + 1, cb);
     }
-    cb(null, res, url, req);
+    // a connection with no data at all for this long is dead
+    req.setTimeout(180000, function () { req.abort(); });
+    once(null, res, url, req);
   });
-  req.setTimeout(20000, function () { req.abort(); });
-  req.on('error', function (e) { cb(e); });
+  var timer = setTimeout(function () { req.abort(); once(new Error('timeout')); }, 20000);
+  req.on('error', function (e) { once(e); });
   req.end();
   return req;
 }
@@ -86,25 +110,50 @@ function handle(req, res) {
     return true;
   }
 
-  var finished = false, upReq = null;
+  stats.requests++;
+  stats.active++;
+  var finished = false, gone = false, upReq = null, name = (tu.pathname || '').split('/').pop();
   res.on('finish', function () { finished = true; });
-  res.on('close', function () { if (!finished && upReq) upReq.abort(); });
+  res.on('close', function () { gone = !finished; if (gone && upReq) upReq.abort(); });
+  var counted = true;
+  function uncount() { if (counted) { counted = false; stats.active--; } }
+  res.on('finish', uncount);
+  res.on('close', uncount);
 
   // a playlist is always fetched whole (players ask for "Range: bytes=0-"), so it can be rewritten
   var listUrl = /\.m3u8?$/i.test(tu.pathname || '');
-  upReq = upstream(target, listUrl ? null : req.headers.range, 0, function (err, ures, finalUrl, r) {
+  var tries = 1;
+  upReq = upstream(target, listUrl ? null : req.headers.range, 0, answer);
+
+  function answer(err, ures, finalUrl, r) {
     if (r) upReq = r;
+    if (gone) { if (ures) ures.resume(); return; }
+    // a network error or a server error: ask again (twice) before the player sees it
+    if ((err || ures.statusCode >= 500) && tries < 3) {
+      if (ures) ures.resume();
+      stats.retries++;
+      note('retry ' + tries + ' ' + name + ': ' + (err ? (err.code || err.message) : ures.statusCode));
+      return setTimeout(function () {
+        if (gone) return;
+        tries++;
+        upReq = upstream(target, listUrl ? null : req.headers.range, 0, answer);
+      }, 400 * tries);
+    }
     if (err) {
+      note('fail ' + name + ': ' + (err.code || err.message));
       if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain' });
       res.end(String(err.message || err));
       return;
     }
+    if (ures.statusCode >= 400) note('http ' + ures.statusCode + ' ' + name);
+    // the body broke off half-way: close our side too, so the player notices and asks again
+    ures.on('aborted', function () { if (gone) return; note('cut ' + name); res.destroy(); });
+    ures.on('error', function (e) { if (gone) return; note('cut ' + name + ': ' + (e.code || e.message)); res.destroy(); });
     var path = urlLib.parse(finalUrl).pathname || '';
     var isList = listUrl || /\.m3u8?$/i.test(path) || /mpegurl/i.test(ures.headers['content-type'] || '');
     if (isList && (ures.statusCode === 200 || ures.statusCode === 206)) {
       var chunks = [];
       ures.on('data', function (c) { chunks.push(c); });
-      ures.on('error', function () { if (!res.headersSent) res.writeHead(502); res.end(); });
       ures.on('end', function () {
         var body = Buffer.from(rewrite(Buffer.concat(chunks).toString('utf8'), finalUrl), 'utf8');
         res.writeHead(200, {
@@ -123,7 +172,7 @@ function handle(req, res) {
     });
     res.writeHead(ures.statusCode, h);
     ures.pipe(res);
-  });
+  }
   return true;
 }
 
@@ -154,4 +203,4 @@ function start(first, cb) {
   })(first);
 }
 
-module.exports = { start: start, handle: handle, rewrite: rewrite, state: state };
+module.exports = { start: start, handle: handle, rewrite: rewrite, state: state, stats: stats };

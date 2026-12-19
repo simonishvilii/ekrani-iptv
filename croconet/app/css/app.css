@@ -253,7 +253,7 @@ body.side-open #screens { transform: translateX(192px); }
 .ppanel .eprow img { width: 128px; height: 72px; object-fit: cover; margin-right: 22px; background: #111; }
 .ppanel .eprow.on { background: var(--green); }
 .ppanel .eprow.focus { border-color: #fff; }
-.pmsg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.75); padding: 26px 44px; font-size: 30px; text-align: center; max-width: 1200px; }
+.pmsg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.75); padding: 26px 44px; font-size: 30px; text-align: center; max-width: 1200px; white-space: pre-line; }
 .pspin { position: absolute; left: 50%; top: 50%; width: 90px; height: 90px; margin: -45px 0 0 -45px; border-radius: 50%; border: 8px solid rgba(255,255,255,0.2); border-top-color: var(--green); animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

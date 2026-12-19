@@ -53,20 +53,43 @@ var Api = (function () {
       var b = new window.PalmServiceBridge();
       proxyBridge = b;   // must stay referenced, or the subscription ends
       b.onservicecallback = function (msg) {
+        if (b !== proxyBridge) return;   // an old subscription
         var r = null;
         try { r = JSON.parse(msg); } catch (e) { /* ignore */ }
         if (r && r.returnValue && r.port) { proxyPort = r.port; settle(r.port); }
-        else { proxyPort = 0; settle(0); }
+        else { dropProxy(); settle(0); }   // failed, or the service went away later
       };
       b.call(SERVICE + 'proxy', JSON.stringify({ subscribe: true }));
       setTimeout(function () { settle(0); }, 10000);
     });
     return proxyWait;
   }
+  function dropProxy() {
+    var b = proxyBridge;
+    proxyBridge = null;
+    proxyPort = 0;
+    proxyWait = null;
+    try { if (b && b.cancel) b.cancel(); } catch (e) { /* ignore */ }
+  }
+  /* asks the service whether our proxy still runs (a restarted service has none): restarts it if not */
+  function checkProxy() {
+    if (!window.PalmServiceBridge) return Promise.resolve(null);
+    var asked = new Promise(function (resolve) {
+      luna('ping', {}).then(resolve, function () { resolve(null); });
+      setTimeout(function () { resolve(null); }, 4000);
+    });
+    return asked.then(function (r) {
+      if (!r || !r.port || r.port !== proxyPort) {
+        dropProxy();
+        return startProxy().then(function () { return r; });
+      }
+      return r;
+    });
+  }
   if (window.PalmServiceBridge) {
-    // start it early (the first play then needs no wait) and keep the service from idling out
+    // start it early (the first play then needs no wait); the ping keeps the service from idling out
     setTimeout(startProxy, 1500);
-    setInterval(function () { if (proxyPort) luna('ping', {}).catch(function () {}); }, 30000);
+    setInterval(function () { if (proxyPort) checkProxy(); }, 30000);
   }
 
   function xhr(url, headers, timeout) {
@@ -212,6 +235,8 @@ var Api = (function () {
       if (DEV) return Promise.resolve(tail);
       return startProxy().then(function (port) { return port ? 'http://127.0.0.1:' + port + tail : url; });
     },
+    // before playing again after an error: makes sure the proxy runs; resolves with the service's ping (or null)
+    checkProxy: checkProxy,
 
     // HLS master playlist -> [{ height, url }] best first
     variants: function (master) {

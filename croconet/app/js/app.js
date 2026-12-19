@@ -2,7 +2,7 @@
 var App = (function () {
   'use strict';
 
-  var VERSION = '1.0.1';
+  var VERSION = '1.0.2';
   var side, screensEl, stack = [], toastTimer = 0, exitArmed = 0, keyCount = 0;
 
   var MENU = [

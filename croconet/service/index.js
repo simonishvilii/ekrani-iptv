@@ -98,17 +98,41 @@ service.register('chunk', function (message) {
   message.respond({ returnValue: true, data: data, done: done });
 });
 
+/*
+ * webOS ends an idle service, and requests to our HTTP server are not Luna activity: while the
+ * app holds a proxy subscription, an open "keepAlive" activity keeps the process (and the proxy) up.
+ */
 var subs = {};
+var keepAlive = null, keepAsked = false;
+function holdOn() {
+  if (keepAlive || keepAsked) return;
+  keepAsked = true;
+  try {
+    service.activityManager.create('keepAlive', function (activity) { keepAlive = activity; keepAsked = false; });
+  } catch (e) { keepAsked = false; }
+}
+function letGo() {
+  if (!keepAlive || Object.keys(subs).length) return;
+  try { service.activityManager.complete(keepAlive, function () {}); } catch (e) { /* ignore */ }
+  keepAlive = null;
+}
+
 service.register('proxy', function (message) {
   hlsproxy.start(8930, function (err, port) {
     if (err) return message.respond({ returnValue: false, errorText: String(err.message || err) });
     message.respond({ returnValue: true, port: port, subscribed: !!message.isSubscription });
-    if (message.isSubscription) subs[message.uniqueToken] = message;
+    if (message.isSubscription) { subs[message.uniqueToken] = message; holdOn(); }
   });
 }, function (message) {
   delete subs[message.uniqueToken];
+  letGo();
 });
 
 service.register('ping', function (message) {
-  message.respond({ returnValue: true, version: pkgInfo.version, port: hlsproxy.state.port });
+  var s = hlsproxy.stats;
+  message.respond({
+    returnValue: true, version: pkgInfo.version, port: hlsproxy.state.port,
+    uptime: Math.round(process.uptime()), requests: s.requests, active: s.active, retries: s.retries,
+    errors: s.errors, last: s.last.slice(-4), mem: Math.round(process.memoryUsage().rss / 1048576)
+  });
 });
