@@ -9,6 +9,7 @@ var https = require('https');
 var fs = require('fs');
 var path = require('path');
 var urlLib = require('url');
+var hlsproxy = require('../croconet/service/hlsproxy');   // /p/... : streams with the croconet Referer
 
 var PORT = +process.argv[2] || 8921;
 var ROOT = path.join(__dirname, '..', 'croconet', 'app');
@@ -31,6 +32,7 @@ function proxy(target, auth, res, hops) {
 }
 
 http.createServer(function (req, res) {
+  if (hlsproxy.handle(req, res)) return;
   var q = urlLib.parse(req.url, true);
   if (q.pathname === '/proxy') {
     var target = String(q.query.url || '');

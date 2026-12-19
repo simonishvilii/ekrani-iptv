@@ -5,6 +5,8 @@
  *
  *   luna://com.croconet.crocotv.service/fetch { url, headers? } -> { returnValue, id, size, status }
  *   luna://com.croconet.crocotv.service/chunk { id, offset, length } -> { returnValue, data, done }
+ *   luna://com.croconet.crocotv.service/proxy { subscribe: true } -> { returnValue, port }
+ *       starts the local stream proxy (hlsproxy.js) on 127.0.0.1; the open subscription keeps it alive
  *   luna://com.croconet.crocotv.service/ping  {} -> { returnValue }
  */
 'use strict';
@@ -15,6 +17,7 @@ var http = require('http');
 var https = require('https');
 var zlib = require('zlib');
 var urlLib = require('url');
+var hlsproxy = require('./hlsproxy');
 
 var service = new Service(pkgInfo.name);
 try { service.activityManager.idleTimeout = 60; } catch (e) { /* older webos-service */ }
@@ -95,6 +98,17 @@ service.register('chunk', function (message) {
   message.respond({ returnValue: true, data: data, done: done });
 });
 
+var subs = {};
+service.register('proxy', function (message) {
+  hlsproxy.start(8930, function (err, port) {
+    if (err) return message.respond({ returnValue: false, errorText: String(err.message || err) });
+    message.respond({ returnValue: true, port: port, subscribed: !!message.isSubscription });
+    if (message.isSubscription) subs[message.uniqueToken] = message;
+  });
+}, function (message) {
+  delete subs[message.uniqueToken];
+});
+
 service.register('ping', function (message) {
-  message.respond({ returnValue: true, version: pkgInfo.version });
+  message.respond({ returnValue: true, version: pkgInfo.version, port: hlsproxy.state.port });
 });

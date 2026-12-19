@@ -1,5 +1,5 @@
 /*
- * Full-screen player: HLS straight into <video> (webOS plays m3u8 natively).
+ * Full-screen player: HLS into <video> (webOS plays m3u8 natively), through the local proxy (Api.stream).
  * Controls like the Android app: timeline, -10 / play / +10, previous / next episode,
  * episodes panel, settings (audio language, quality, speed), pre-roll ad with a skip button,
  * resume position kept in the watch history.
@@ -16,7 +16,7 @@ var Player = (function () {
   var mode = 'off';                  // off | ad | content
   var idleTimer = 0, saveTimer = 0, adTimer = 0, loadTimer = 0;
   var seekTarget = null, seekTimer = 0, seekStep = 10, lastSeekKey = 0;
-  var speed = 1, pendingPos = 0, variants = null, triedSources = {};
+  var speed = 1, pendingPos = 0, variants = null, triedSources = {}, loadToken = 0;
   var adState = null;
 
   function build() {
@@ -213,10 +213,14 @@ var Player = (function () {
     busy(true);
     pendingPos = pos || 0;
     triedSources[url] = true;
-    video.src = url;
-    try { video.load(); } catch (e) { /* ignore */ }
-    var p = video.play();
-    if (p && p.catch) p.catch(function () {});
+    var token = ++loadToken;
+    Api.stream(url).then(function (playUrl) {
+      if (token !== loadToken || mode !== 'content') return;   // closed or another source meanwhile
+      video.src = playUrl;
+      try { video.load(); } catch (e) { /* ignore */ }
+      var p = video.play();
+      if (p && p.catch) p.catch(function () {});
+    });
     loadTimer = setTimeout(function () {
       if (video.readyState < 2 && mode === 'content') onError();
     }, 30000);
@@ -569,6 +573,7 @@ var Player = (function () {
     closePanel();
     seekTarget = null;
     mode = 'off';
+    loadToken++;
     try { video.pause(); } catch (e) { /* ignore */ }
     video.removeAttribute('src');
     try { video.load(); } catch (e) { /* ignore */ }

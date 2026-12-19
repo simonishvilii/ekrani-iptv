@@ -36,6 +36,39 @@ var Api = (function () {
     });
   }
 
+  /* the local stream proxy: one subscription for the app's lifetime keeps the service running */
+  var proxyPort = 0, proxyWait = null, proxyBridge = null;
+  function startProxy() {
+    if (proxyPort) return Promise.resolve(proxyPort);
+    if (proxyWait) return proxyWait;
+    proxyWait = new Promise(function (resolve) {
+      if (!window.PalmServiceBridge) return resolve(0);
+      var settled = false;
+      function settle(port) {
+        if (settled) return;
+        settled = true;
+        if (!port) proxyWait = null;   // try again next time
+        resolve(port);
+      }
+      var b = new window.PalmServiceBridge();
+      proxyBridge = b;   // must stay referenced, or the subscription ends
+      b.onservicecallback = function (msg) {
+        var r = null;
+        try { r = JSON.parse(msg); } catch (e) { /* ignore */ }
+        if (r && r.returnValue && r.port) { proxyPort = r.port; settle(r.port); }
+        else { proxyPort = 0; settle(0); }
+      };
+      b.call(SERVICE + 'proxy', JSON.stringify({ subscribe: true }));
+      setTimeout(function () { settle(0); }, 10000);
+    });
+    return proxyWait;
+  }
+  if (window.PalmServiceBridge) {
+    // start it early (the first play then needs no wait) and keep the service from idling out
+    setTimeout(startProxy, 1500);
+    setInterval(function () { if (proxyPort) luna('ping', {}).catch(function () {}); }, 30000);
+  }
+
   function xhr(url, headers, timeout) {
     return new Promise(function (resolve, reject) {
       var x = new XMLHttpRequest();
@@ -169,6 +202,17 @@ var Api = (function () {
         });
       });
     },
+    /*
+     * The URL the <video> should play: croco.cam segments need the croconet Referer, which the
+     * TV player cannot send, so streams go through the service's local proxy (dev: the dev server).
+     */
+    stream: function (url) {
+      if (!/^https?:\/\/([a-z0-9-]+\.)*(croco\.cam|croconet\.cam)\//i.test(url)) return Promise.resolve(url);
+      var tail = '/p/' + encodeURIComponent((url.split('?')[0].split('/').pop()) || 'file') + '?u=' + encodeURIComponent(url);
+      if (DEV) return Promise.resolve(tail);
+      return startProxy().then(function (port) { return port ? 'http://127.0.0.1:' + port + tail : url; });
+    },
+
     // HLS master playlist -> [{ height, url }] best first
     variants: function (master) {
       return get(master).then(function (text) {
