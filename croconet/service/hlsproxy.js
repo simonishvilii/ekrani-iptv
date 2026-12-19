@@ -128,8 +128,14 @@ function handle(req, res) {
   function answer(err, ures, finalUrl, r) {
     if (r) upReq = r;
     if (gone) { if (ures) ures.resume(); return; }
-    // a network error or a server error: ask again (twice) before the player sees it
-    if ((err || ures.statusCode >= 500) && tries < 3) {
+    /*
+     * A network error, or the storage's "busy, try later" (503 when many requests come at once):
+     * ask again with growing pauses (0.5, 1, 2, 4 s; or what Retry-After says) before the player sees it.
+     */
+    if ((err || ures.statusCode >= 500 || ures.statusCode === 429) && tries < 5) {
+      var wait = 500 * Math.pow(2, tries - 1);
+      var ra = ures && +ures.headers['retry-after'];
+      if (ra > 0 && ra <= 8) wait = ra * 1000;
       if (ures) ures.resume();
       stats.retries++;
       note('retry ' + tries + ' ' + name + ': ' + (err ? (err.code || err.message) : ures.statusCode));
@@ -137,7 +143,7 @@ function handle(req, res) {
         if (gone) return;
         tries++;
         upReq = upstream(target, listUrl ? null : req.headers.range, 0, answer);
-      }, 400 * tries);
+      }, wait);
     }
     if (err) {
       note('fail ' + name + ': ' + (err.code || err.message));

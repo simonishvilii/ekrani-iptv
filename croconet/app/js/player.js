@@ -277,11 +277,16 @@ var Player = (function () {
     msg(text);
     showUi();
     // a short note of what failed (video error code, the TV service's state), for a report
+    var failedUrl = loadUrl;
     Api.checkProxy().then(function (r) {
+      return Api.probe(failedUrl).then(function (status) { return { r: r, status: status }; });
+    }).then(function (o) {
       if (mode !== 'content' || msgEl.textContent !== text) return;
+      var r = o.r;
+      var head = o.status === 404 || o.status === 403 ? 'ამ ვიდეოს ფაილი სერვერზე არ არის (' + o.status + ').' : text;
       var s = r ? 'სერვისი ' + Math.round(r.uptime / 60) + ' წთ · მოთხოვნა ' + r.requests + ' · შეცდომა ' + r.errors +
         (r.last && r.last.length ? ' · ' + r.last[r.last.length - 1] : '') : 'სერვისი არ პასუხობს';
-      msg(text + '\n' + 'კოდი ' + code + ' · ' + s);
+      msg(head + '\n' + 'კოდი ' + code + ' · სია ' + (o.status || '?') + ' · ' + s);
     });
   }
 

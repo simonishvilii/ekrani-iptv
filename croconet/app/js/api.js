@@ -237,6 +237,13 @@ var Api = (function () {
     },
     // before playing again after an error: makes sure the proxy runs; resolves with the service's ping (or null)
     checkProxy: checkProxy,
+    // HTTP status of a stream's playlist, asked through the proxy (it allows CORS); 0 = no answer
+    probe: function (url) {
+      if (!url) return Promise.resolve(0);
+      return api.stream(url).then(function (playUrl) {
+        return xhr(playUrl, {}, 15000).then(function () { return 200; }, function (e) { return e.status || 0; });
+      }, function () { return 0; });
+    },
 
     // HLS master playlist -> [{ height, url }] best first
     variants: function (master) {
