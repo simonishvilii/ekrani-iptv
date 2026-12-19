@@ -70,20 +70,25 @@ var Details = (function () {
         c.setAttribute('data-k', 'cont');
         btns.appendChild(c);
       }
-      var w = Cards.button(media ? 'უყურე' : 'იტვირთება…', h && h.pos > 30 && canPlay ? '' : 'primary', function () {
-        if (!media) return;
-        if (!canPlay) return App.toast('ვიდეო ჯერ არ არის ხელმისაწვდომი');
-        play(media.series ? media.seasons[0].episodes[0] : null, 0);
-      });
-      w.setAttribute('data-k', 'watch');
-      btns.appendChild(w);
+      // an announced film (not out yet) has only its trailer: no watch button, the trailer leads
+      var soon = media && !canPlay && media.announce;
+      if (!soon) {
+        var w = Cards.button(media ? 'უყურე' : 'იტვირთება…', h && h.pos > 30 && canPlay ? '' : 'primary', function () {
+          if (!media) return;
+          if (!canPlay) return App.toast('ვიდეო ჯერ არ არის ხელმისაწვდომი');
+          play(media.series ? media.seasons[0].episodes[0] : null, 0);
+        });
+        w.setAttribute('data-k', 'watch');
+        btns.appendChild(w);
+      }
       if (movie.trailer) {
-        var t = Cards.button('ტრეილერი', '', function () {
+        var t = Cards.button('ტრეილერი', soon ? 'primary' : '', function () {
           Player.open({ title: U.decode(movie.name || movie.name_eng), trailer: movie.trailer });
         });
         t.setAttribute('data-k', 'trailer');
         btns.appendChild(t);
       }
+      if (soon) btns.appendChild(U.el('span', 'soon', 'ანონსი · ფილმი ჯერ არ გამოსულა'));
       // nobody pressed a key since the page opened: start on the first button
       if (openKeys === App.keys()) keep = null;
       var again = keep && btns.querySelector('[data-k="' + keep + '"]');

@@ -11,13 +11,16 @@ var Media = (function () {
 
   function langName(code) { return LANG[code] || code; }
 
+  // a real stream address (an announced film has the word "announce" in its place)
+  function isUrl(u) { return typeof u === 'string' && /^https?:\/\//i.test(u); }
+
   // { GEO: { HD, SD } } -> [{ code, name, qualities: [{ q, url }] }] (only the ones with a link)
   function langList(languages) {
     var out = [];
     Object.keys(languages || {}).forEach(function (code) {
       var qs = languages[code], list = [];
-      if (typeof qs === 'string') { if (qs) list.push({ q: 'HD', url: qs }); }
-      else Object.keys(qs || {}).forEach(function (q) { if (qs[q] && typeof qs[q] === 'string') list.push({ q: q, url: qs[q] }); });
+      if (typeof qs === 'string') { if (isUrl(qs)) list.push({ q: 'HD', url: qs }); }
+      else Object.keys(qs || {}).forEach(function (q) { if (isUrl(qs[q])) list.push({ q: q, url: qs[q] }); });
       // HD and SD are sometimes the same file
       if (list.length === 2 && list[0].url === list[1].url) list.length = 1;
       if (list.length) out.push({ code: code, name: langName(code), qualities: list });
@@ -41,7 +44,8 @@ var Media = (function () {
     var keys = Object.keys(players).filter(function (k) { return k !== '1000'; });
     var root = players[keys[0]] || {};
     var seasonKeys = Object.keys(root).filter(function (k) { return /^\d+$/.test(k) && Array.isArray(root[k]); });
-    var res = { series: false, langs: [], seasons: [] };
+    // announce: not out yet (only a trailer); the players field says "announce" instead of links
+    var res = { series: false, langs: [], seasons: [], announce: /"announce"/i.test(JSON.stringify(players)) };
     if (seasonKeys.length) {
       res.series = true;
       seasonKeys.sort(function (a, b) { return a - b; });

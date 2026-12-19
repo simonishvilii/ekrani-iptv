@@ -274,3 +274,4 @@ body.side-open #screens { transform: translateX(192px); }
 #player.admode .ptop, #player.admode .pbot { display: none; }
 .ephead { display: flex; align-items: center; padding-right: 48px; }
 .seasons { display: flex; overflow-x: auto; overflow-y: hidden; margin: 6px 0 4px; }
+.dbtns .soon { display: inline-block; vertical-align: middle; margin-left: 12px; font-size: 26px; color: #a8a8a8; }
