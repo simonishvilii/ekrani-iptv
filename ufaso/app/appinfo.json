@@ -1,0 +1,17 @@
+{
+  "id": "net.ufasofilmebi.tv",
+  "version": "2.0.3",
+  "vendor": "UFASOFILMEBI",
+  "type": "web",
+  "main": "index.html",
+  "title": "უფასო ფილმები",
+  "icon": "img/icon.png",
+  "largeIcon": "img/largeIcon.png",
+  "bgColor": "#0b0709",
+  "iconColor": "#c8102e",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": false,
+  "supportTouchMode": "full",
+  "requiredPermissions": ["time.query", "activity.operation"]
+}
