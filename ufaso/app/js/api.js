@@ -53,6 +53,16 @@ var Api = (function () {
 
   var cache = {};
 
+  // wait ms, but stop waiting as soon as the TV reports it is back online
+  function pause(ms) {
+    return new Promise(function (r) {
+      var done = false;
+      function go() { if (done) return; done = true; window.removeEventListener('online', go); r(); }
+      window.addEventListener('online', go);
+      setTimeout(go, ms);
+    });
+  }
+
   function query(params) {
     var out = [];
     Object.keys(params || {}).forEach(function (k) {
@@ -83,15 +93,22 @@ var Api = (function () {
             reject(err);
           }
         };
-        x.onerror = function () { reject(new Error('network')); };
-        x.ontimeout = function () { reject(new Error('timeout')); };
+        x.onerror = function () { var e = new Error('network'); e.status = 0; reject(e); };
+        x.ontimeout = function () { var e = new Error('timeout'); e.status = 0; e.timeout = true; reject(e); };
         x.send();
       });
     }
-    return once().catch(function (e) {
-      if (e.status && e.status < 500 && e.status !== 429) throw e;
-      return new Promise(function (r) { setTimeout(r, e.status === 429 ? 2500 : 800); }).then(once);
-    }).then(function (v) {
+    // right after the TV wakes up the network is not ready yet: keep trying for about half a minute
+    var waits = [1000, 2000, 4000, 8000, 12000];
+    function attempt(n) {
+      return once().catch(function (e) {
+        e.url = url;
+        if (e.status && e.status < 500 && e.status !== 429) throw e;
+        if (n >= waits.length || (e.status && n >= 2)) throw e;
+        return pause(e.status === 429 ? 2500 : waits[n]).then(function () { return attempt(n + 1); });
+      });
+    }
+    return attempt(0).then(function (v) {
       cache[url] = { t: Date.now(), v: v };
       return v;
     });

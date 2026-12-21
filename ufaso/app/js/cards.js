@@ -101,17 +101,48 @@ var Cards = (function () {
 
   function loader() { return U.el('div', 'loader', '<i></i><i></i><i></i>'); }
 
+  // messages with a retry button try again by themselves when the network comes back
+  // or the app is brought to the front again
+  var pending = [];
   function message(text, retry) {
     var e = U.el('div', 'msg', '<div>' + U.esc(text) + '</div>');
-    if (retry) e.appendChild(button('თავიდან ცდა', 'primary', retry));
+    if (retry) {
+      var once = function () {
+        var i = pending.indexOf(item);
+        if (i >= 0) pending.splice(i, 1);
+        retry();
+      };
+      var item = { el: e, run: once };
+      pending.push(item);
+      e.appendChild(button('თავიდან ცდა', 'primary', once));
+    }
     return e;
+  }
+  function retryAll() {
+    var list = pending.slice();
+    pending = [];
+    list.forEach(function (p) { if (document.body.contains(p.el)) p.run(); });
+  }
+  window.addEventListener('online', function () { setTimeout(retryAll, 1500); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(retryAll, 1500); });
+  document.addEventListener('webOSRelaunch', function () { setTimeout(retryAll, 1500); });
+
+  // short code under the message so a failure on the TV can be told apart
+  function errorCode(e) {
+    if (!e) return '';
+    if (e.timeout) return 'timeout';
+    if (e.status) return 'HTTP ' + e.status;
+    if (e.message === 'json') return 'json';
+    return 'net' + (navigator.onLine ? '' : ' offline');
   }
 
   function errorText(e) {
-    if (e && e.status === 429) return 'სერვერი დაკავებულია. სცადეთ ცოტა ხანში.';
-    if (e && e.status >= 500) return 'სერვერი დროებით მიუწვდომელია. სცადეთ ცოტა ხანში.';
-    if (!navigator.onLine) return 'ინტერნეტთან კავშირი არ არის';
-    return 'სერვერთან დაკავშირება ვერ მოხერხდა. სცადეთ თავიდან.';
+    var code = errorCode(e);
+    code = code ? ' (' + code + ')' : '';
+    if (e && e.status === 429) return 'სერვერი დაკავებულია. სცადეთ ცოტა ხანში.' + code;
+    if (e && e.status >= 500) return 'სერვერი დროებით მიუწვდომელია. სცადეთ ცოტა ხანში.' + code;
+    if (!navigator.onLine) return 'ინტერნეტთან კავშირი არ არის. ვცდი ხელახლა...' + code;
+    return 'სერვერთან დაკავშირება ვერ მოხერხდა. სცადეთ თავიდან.' + code;
   }
 
   return { act: act, dur: dur, video: video, series: series, item: item, category: category, genre: genre,

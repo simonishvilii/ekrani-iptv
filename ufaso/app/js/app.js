@@ -2,8 +2,8 @@
 var App = (function () {
   'use strict';
 
-  var VERSION = '2.0.3';
-  var BUILD = 32;
+  var VERSION = '2.0.4';
+  var BUILD = 33;
   var side, screensEl, stack = [], toastTimer = 0, exitArmed = 0, busyEl = null;
 
   function menu() {
