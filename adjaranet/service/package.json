@@ -1,6 +1,6 @@
 {
   "name": "to.adjaranet.webos.service",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Adjaranet network helper",
   "main": "index.js",
   "license": "UNLICENSED"

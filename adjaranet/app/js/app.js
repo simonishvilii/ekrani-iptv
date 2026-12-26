@@ -2,7 +2,7 @@
 var App = (function () {
   'use strict';
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.0.1';
   var K = U.KEY, side, box, stack = [], toastTimer = 0, exitAt = 0;
 
   function section(key, icon, title, sec) { return { key: key, icon: icon, label: title, name: 'catalog', params: { title: title, side: key, query: { section: sec, sort: 'newest' } } }; }

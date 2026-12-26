@@ -8,12 +8,15 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 
+const hlsproxy = require('../adjaranet/service/hlsproxy');   // /p/... : streams with the adjaranet Referer
+
 const PORT = +process.argv[2] || 8941;
 const ROOT = path.join(__dirname, '..', 'adjaranet', 'app');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json' };
 const ALLOWED = /^https:\/\/([a-z0-9-]+\.)*vdflow\.space\//i;
 
 http.createServer((req, res) => {
+  if (hlsproxy.handle(req, res)) return;
   const q = new URL(req.url, 'http://localhost');
   if (q.pathname === '/proxy') {
     const target = q.searchParams.get('url') || '';

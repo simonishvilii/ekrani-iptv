@@ -1,6 +1,6 @@
 {
   "id": "to.adjaranet.webos",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "vendor": "Adjaranet",
   "type": "web",
   "main": "index.html",

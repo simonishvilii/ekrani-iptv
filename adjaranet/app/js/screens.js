@@ -401,7 +401,7 @@ var Screens = (function () {
         '<div class="ver">Adjaranet webOS ' + App.VERSION + ' · სერვერი: <span>მოწმდება…</span></div>');
       box.appendChild(about);
       var t = Date.now();
-      Api.status(Api.ORIGIN + '/api/sections').then(function (st) {
+      Api.apiStatus().then(function (st) {
         U.$('.ver span', about).textContent = st === 200 ? 'მუშაობს (' + (Date.now() - t) + ' მწმ)' : 'არ პასუხობს (' + (st || 'კავშირი') + ')';
       });
     }

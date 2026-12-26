@@ -69,6 +69,52 @@ var Api = (function () {
     return Bridge ? viaService(url) : xhr(url);
   }
 
+  /*
+   * The local stream proxy (hlsproxy.js). The media CDNs want "Referer: https://adjaranet.to/" and
+   * the player cannot send it, so a stream plays through http://127.0.0.1:<port>/p/..?u=<real url>.
+   * One subscription for the app's lifetime keeps the service (and the proxy) running.
+   */
+  var proxyPort = 0, proxyWait = null, proxyBridge = null;
+  function startProxy() {
+    if (proxyPort) return Promise.resolve(proxyPort);
+    if (!Bridge) return Promise.resolve(0);
+    if (proxyWait) return proxyWait;
+    proxyWait = new Promise(function (resolve) {
+      var b = new Bridge();
+      proxyBridge = b;   // must stay referenced, or the subscription ends
+      var done = false;
+      function settle(port) { if (done) return; done = true; if (!port) proxyWait = null; resolve(port); }
+      b.onservicecallback = function (msg) {
+        if (b !== proxyBridge) return;
+        var r; try { r = JSON.parse(msg); } catch (e) { return settle(0); }
+        if (r && r.returnValue && r.port) { proxyPort = r.port; settle(r.port); } else settle(0);
+      };
+      setTimeout(function () { settle(0); }, 8000);
+      b.call(SERVICE + 'proxy', JSON.stringify({ subscribe: true }));
+    });
+    return proxyWait;
+  }
+  // a restarted service has no proxy: ping tells, and we start it again
+  function checkProxy() {
+    if (!Bridge) return Promise.resolve(null);
+    return luna(SERVICE + 'ping', {}).then(function (r) {
+      if (!r || !r.port || r.port !== proxyPort) { proxyPort = 0; proxyWait = null; proxyBridge = null; return startProxy().then(function () { return r; }); }
+      return r;
+    }, function () { proxyPort = 0; proxyWait = null; proxyBridge = null; return startProxy().then(function () { return null; }); });
+  }
+  if (Bridge) { startProxy(); setInterval(function () { if (proxyPort) checkProxy(); }, 30000); }
+
+  function proxyPath(url) {
+    var name = (/\/([^\/?#]+)(?:[?#]|$)/.exec(url) || [0, 'file'])[1];
+    return '/p/' + encodeURIComponent(name) + '?u=' + encodeURIComponent(url);
+  }
+  // the playable address of a direct stream: through the proxy, so the Referer is added
+  function stream(url) {
+    if (DEV) return Promise.resolve(proxyPath(url));
+    if (!Bridge) return Promise.resolve(url);
+    return startProxy().then(function (port) { return port ? 'http://127.0.0.1:' + port + proxyPath(url) : url; });
+  }
+
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   function patient(url, n) {
@@ -234,10 +280,15 @@ var Api = (function () {
       }).then(function () { return out; });
     },
 
-    // state of an address, for the message when a video fails: HTTP status, or 0 = no connection
+    stream: stream, checkProxy: checkProxy,
+
+    // is the catalogue API reachable (for the settings line): HTTP status, or 0 = no connection
+    apiStatus: function () {
+      return text(BASE + 'sections').then(function () { return 200; }, function (e) { return e.status || 0; });
+    },
+    // state of a media address through the proxy, for the message when a video fails; 0 = no answer
     status: function (url) {
-      var p = /^https:\/\/[^\/]*vdflow\.space\//.test(url) ? text(url) : xhr(url, 8000);
-      return p.then(function () { return 200; }, function (e) { return e.status || 0; });
+      return stream(url).then(function (p) { return xhr(p, 8000); }).then(function () { return 200; }, function (e) { return e.status || 0; });
     },
     readText: function (url) { return xhr(url, 10000); },
 

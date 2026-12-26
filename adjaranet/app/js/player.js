@@ -11,7 +11,6 @@ var Player = (function () {
 
   var K = U.KEY, SPEEDS = [0.75, 1, 1.25, 1.5, 2], NEXT_WAIT = 10;
   // sites the catalogue's own proxy is meant for (same list as in the Android app)
-  var PROXIED = /(^|\.)(geossd\.me|kargifilmebi\.fun|kaifilmebi\.fun|kaifilmebi\.cc|gaaxmovane\.cc|croco\.cam|rumble\.com|rumble\.cloud)$/i;
   var AUTOPLAY = /(^|\.)(ok\.ru|vk\.com|vk\.ru|vkvideo\.ru|my\.mail\.ru|dailymotion\.com)$/i;
   // foreign players known to work; unknown ones are tried after them
   var GOOD = /(^|\.)(ok\.ru|my\.mail\.ru|vk\.com|vk\.ru|vkvideo\.ru|csst\.online|fsst\.online|youtube\.com|dailymotion\.com)$/i;
@@ -20,6 +19,7 @@ var Player = (function () {
   var root, video, frame = null, titleEl, subEl, curEl, durEl, bar, fill, buf, knob, tip, ctl, msgEl, spin, nextBox, ebar;
   var o = null, x = null, cur = null, open_ = false;     // o: options, x: title, cur: { s, ep } of a series
   var sources = [], idx = 0, failed = {}, why = [];
+  var levelUrl = null;
   var hls = null, engine = '', swapped = false, levels = [], level = null;
   var token = 0, playedOk = false, recover = 0, pendingPos = 0, lastT = 0, lastMove = 0, embedSince = 0;
   var seekTo = null, seekTimer = 0, step = 10, lastSeek = 0, speed = 1;
@@ -92,16 +92,17 @@ var Player = (function () {
     var u = String(p.url || '').trim().replace(/\\+$/, '');
     if (u.indexOf('//') === 0) u = 'https:' + u;
     u = u.replace(/^http:/, 'https:');
-    var inner = /\/api\/proxy\?url=([^&]+)/.exec(u);
+    var inner = /\/api\/proxy(?:\/mp4)?\?url=([^&]+)/.exec(u);
     if (inner) try { u = decodeURIComponent(inner[1]); } catch (e) { /* keep */ }
     var m = /^https:\/\/([^\/?#]+)([^?#]*)/.exec(u);
     if (!m) return null;
-    var host = m[1].toLowerCase(), isHls = /\.m3u8?$/i.test(m[2]) || /\/hls\//.test(m[2]);
-    var direct = isHls || /\.(mp4|webm|mov|mkv|m4v)$/i.test(m[2]), page = u;
-    if (host === 'cdn.adjaranet.to') u = u.replace(/cdn\.adjaranet\.to/i, 'media.vdflow.space');
-    if (direct && PROXIED.test(host)) u = Api.ORIGIN + '/api/proxy?url=' + encodeURIComponent(u);
-    else if (!direct && AUTOPLAY.test(host) && !/autoplay=/.test(u)) u += (u.indexOf('?') < 0 ? '?' : '&') + 'autoplay=1';
-    return { url: u, page: page, host: /^https:\/\/([^\/?#]+)/.exec(PROXIED.test(host) ? page : u)[1].toLowerCase(), direct: direct, hls: isHls, n: i + 1 };
+    var host = m[1].toLowerCase(), path = m[2];
+    var isHls = /\.m3u8?$/i.test(path) || /\/hls\//.test(path);
+    var direct = isHls || /\.(mp4|webm|mov|mkv|m4v)$/i.test(path);
+    // their CDN host is only reachable as media.vdflow.space, unless the link already carries a signed grant
+    if (host === 'cdn.adjaranet.to' && !/[?&](token|sig|signature|expires|hdnts|hmac|policy)=/i.test(u)) { u = u.replace(/cdn\.adjaranet\.to/i, 'media.vdflow.space'); host = 'media.vdflow.space'; }
+    if (!direct && AUTOPLAY.test(host) && !/autoplay=/.test(u)) u += (u.indexOf('?') < 0 ? '?' : '&') + 'autoplay=1';
+    return { url: u, page: u, host: host, direct: direct, hls: isHls, n: i + 1 };
   }
   function rank(s) {
     var site = Store.get('site', {})[x.id];
@@ -136,22 +137,27 @@ var Player = (function () {
     show();
     engine = engine || (s.hls && !NATIVE_HLS ? 'hls' : 'tv');
     loadTimer = setTimeout(function () { if (my === token && open_ && !playedOk) onError('დრო ამოიწურა'); }, 25000);
-    var ready = s.hls && !keepEngine ? readLevels(s.url) : Promise.resolve();
-    ready.then(function () {
+    // the media CDNs need a Referer only the local proxy can add
+    Api.stream(s.url).then(function (play) {
       if (my !== token || !open_) return;
-      var url = level ? level.url : s.url;
-      if (engine === 'hls') return startHls(url, my);
-      video.src = url;
-      try { video.load(); } catch (e) { /* ignore */ }
-      go();
-    });
+      levelUrl = play;
+      var ready = s.hls && !keepEngine ? readLevels(play) : Promise.resolve();
+      return ready.then(function () {
+        if (my !== token || !open_) return;
+        var url = level ? level.url : play;
+        if (engine === 'hls') return startHls(url, my);
+        video.src = url;
+        try { video.load(); } catch (e) { /* ignore */ }
+        go();
+      });
+    }).catch(function () { if (my === token && open_) onError('proxy'); });
   }
 
   /* qualities of an HLS master list (only when the storage lets us read it) */
   function readLevels(url) {
     var slow = new Promise(function (r) { setTimeout(r, 4000); });
     var read = Api.readText(url).then(function (t) {
-      if (sources[idx].url !== url) return;
+      if (levelUrl !== url) return;
       var lines = t.split(/\r?\n/), out = [];
       // with separate audio tracks one quality alone would be silent
       if (/#EXT-X-MEDIA:.*TYPE=AUDIO/.test(t)) return;
@@ -196,8 +202,8 @@ var Player = (function () {
   function onError(reason) {
     if (!open_ || frame) return;
     var pos = lastT || pendingPos, s = sources[idx];
-    // it was playing: the connection broke, carry on from the same spot
-    if (playedOk && recover < 4) { recover++; App.toast('კავშირი შეწყდა, ვაგრძელებ…'); return load(pos, true); }
+    // it was playing: the connection broke, carry on from the same spot (the service may have restarted)
+    if (playedOk && recover < 4) { recover++; App.toast('კავშირი შეწყდა, ვაგრძელებ…'); return Api.checkProxy().then(function () { if (open_) load(pos, true); }); }
     if (s.hls && !swapped) { swapped = true; engine = engine === 'hls' ? 'tv' : 'hls'; if (engine === 'hls' || NATIVE_HLS) return load(pos, true); }
     failed[s.host] = true;
     why.push(s);
