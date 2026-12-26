@@ -318,14 +318,60 @@ var Screens = (function () {
   }
 
   /* ---------------- search ---------------- */
+  /*
+   * Our own keyboard: the TV's has no Georgian letters. 36 letter keys, then digits, language, space.
+   * The TV's keyboard still opens with OK on the text field.
+   */
+  var KB = {
+    ka: 'აბგდევზთიკლმნოპჟრსტუფქღყშჩცძწჭხჯჰ-:.',
+    en: 'abcdefghijklmnopqrstuvwxyz-:.,\'&!?+/'
+  };
+  function keyboard(onType, onDelete, onClear) {
+    var el = U.el('div', 'kb');
+    el.setAttribute('data-mem', '1');
+    var lang = Media.pref('kbd') === 'en' ? 'en' : 'ka', letters = [], i;
+    function add(label, cls, fn) {
+      var k = Cards.act(U.el('div', 'key f' + (cls ? ' ' + cls : ''), label), fn);
+      el.appendChild(k);
+      return k;
+    }
+    function type(k) { onType(k.textContent); }
+    for (i = 0; i < 36; i++) letters.push(add('', '', type));
+    for (i = 1; i <= 10; i++) add(String(i % 10), 'num', type);
+    add(Icons('erase'), 'num', onDelete);
+    add(Icons('close'), 'num', onClear);
+    var sw = add('', 'w2', function () {
+      lang = lang === 'ka' ? 'en' : 'ka';
+      Media.pref('kbd', lang);
+      draw();
+    });
+    add('სივრცე', 'w4', function () { onType(' '); });
+    function draw() {
+      letters.forEach(function (k, n) { k.textContent = KB[lang].charAt(n); });
+      sw.textContent = lang === 'ka' ? 'ABC' : 'აბგ';
+    }
+    draw();
+    letters[0].classList.add('autofocus');
+    return el;
+  }
+
   function search() {
     var el = U.el('div', 'screen');
-    var box = U.el('div', 'sbox f autofocus', Icons('search') + '<input type="text" placeholder="ძიება" autocomplete="off" spellcheck="false">');
+    var box = U.el('div', 'sbox f', Icons('search') + '<input type="text" placeholder="ძიება" autocomplete="off" spellcheck="false">');
     var input = U.$('input', box);
-    el.appendChild(box);
+    // the field and the keyboard are one group for up / down, the results another
+    var left = U.el('div', 'skb');
+    left.setAttribute('data-group', 'kb');
+    left.appendChild(box);
+    left.appendChild(keyboard(function (c) {
+      if (c === ' ' && !/\S$/.test(input.value)) return;
+      edit(input.value + c);
+    }, function () { edit(input.value.slice(0, -1)); }, function () { edit(''); }));
+    el.appendChild(left);
     var hint = U.el('div', 'shint', 'ჩაწერეთ ფილმის ან სერიალის სახელი (ქართულად ან ინგლისურად)');
     el.appendChild(hint);
-    var wrap = U.el('div', 'gridwrap sy');
+    var wrap = U.el('div', 'gridwrap sy sres');
+    wrap.setAttribute('data-group', 'results');
     wrap.style.top = '230px';
     wrap.style.bottom = '0';
     wrap.setAttribute('data-top', '20');
@@ -361,6 +407,7 @@ var Screens = (function () {
       }).catch(function () { hint.textContent = ''; });
     }
     var later = U.debounce(run, 450);
+    function edit(v) { input.value = v; input.scrollLeft = input.scrollWidth; later(); }
     input.addEventListener('input', later);
     input.addEventListener('keydown', function (ev) {
       if (ev.keyCode === U.KEY.ENTER) { ev.preventDefault(); input.blur(); run(); var f = grid.querySelector('.card'); if (f) Nav.focus(f); }
@@ -371,15 +418,20 @@ var Screens = (function () {
       el: el, side: 'search',
       // while the text field has the cursor, keys belong to it (down leaves it)
       onKey: function (ev) {
-        if (document.activeElement !== input) return false;
         var k = ev.keyCode;
+        if (document.activeElement !== input) {
+          // up from the first line of results: the text field
+          if (k !== U.KEY.UP || !wrap.contains(Nav.current())) return false;
+          if (!Nav.move('up')) Nav.focus(box);
+          return true;
+        }
         if (k === U.KEY.DOWN) { input.blur(); Nav.move('down'); return true; }
         if (k === U.KEY.UP) { input.blur(); return true; }
         if (k === U.KEY.BACK || k === U.KEY.ESC) { input.blur(); return true; }
         return 'native';
       },
       onShow: function (first) {
-        if (first) { suggestions(); setTimeout(function () { if (App.isTop(screen)) input.focus(); }, 300); }
+        if (first) suggestions();
       }
     };
     return screen;

@@ -184,7 +184,17 @@ body.side-open #screens { transform: translateX(192px); }
 .sbox input { flex: 1; background: transparent; border: 0; outline: 0; color: #fff; font: inherit; font-size: 34px; margin-left: 22px; }
 .sbox input::placeholder { color: #8a8a8a; }
 .sbox.focus { border-color: var(--green); }
-.shint { padding: 30px 48px 0; color: var(--muted); font-size: 26px; }
+.shint { margin-left: 620px; padding: 30px 48px 0 0; color: var(--muted); font-size: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kb { position: absolute; left: 48px; top: 184px; width: 546px; display: flex; flex-wrap: wrap; }
+.key { width: 83px; height: 86px; margin: 0 8px 8px 0; display: flex; align-items: center; justify-content: center; background: var(--chip); border: 3px solid transparent; font-size: 36px; }
+.key.num { background: #232323; font-size: 32px; }
+.key.w2 { width: 174px; font-size: 30px; }
+.key.w4 { width: 356px; font-size: 28px; color: #ddd; }
+.key .ic { width: 34px; height: 34px; }
+.key.focus { background: var(--green); border-color: #d7fff4; }
+.sres { left: 572px; }
+.sres .grid .card { width: 360px; }
+.sres .grid .card .cimg { width: 356px; height: 200px; }
 
 /* ---------- details ---------- */
 .dtop { display: flex; padding: 68px 48px 0 48px; }
