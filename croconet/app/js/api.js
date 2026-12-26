@@ -235,6 +235,16 @@ var Api = (function () {
       if (DEV) return Promise.resolve(tail);
       return startProxy().then(function (port) { return port ? 'http://127.0.0.1:' + port + tail : url; });
     },
+    /*
+     * Which player suits a stream: 'hls' (hls.js) for fragmented MP4 playlists (.m4s segments, HLS
+     * version 7), which the TV's own HLS player is unreliable with; 'tv' (plain <video>) for .ts.
+     */
+    engineFor: function (playUrl) {
+      return xhr(playUrl, {}, 15000).then(function (text) {
+        var v = /#EXT-X-VERSION:(\d+)/.exec(text);
+        return /#EXT-X-MAP/.test(text) || (v && +v[1] >= 7) ? 'hls' : 'tv';
+      }, function () { return 'tv'; });
+    },
     // before playing again after an error: makes sure the proxy runs; resolves with the service's ping (or null)
     checkProxy: checkProxy,
     // HTTP status of a stream's playlist, asked through the proxy (it allows CORS); 0 = no answer

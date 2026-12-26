@@ -1,5 +1,7 @@
 /*
- * Full-screen player: HLS into <video> (webOS plays m3u8 natively), through the local proxy (Api.stream).
+ * Full-screen player: HLS into <video>, through the local proxy (Api.stream). Two engines: the TV's own
+ * HLS player ('tv') and hls.js ('hls', for .m4s streams, see Api.engineFor); when one fails with a
+ * source that never played, the other one gets a go before the next source.
  * Controls like the Android app: timeline, -10 / play / +10, previous / next episode,
  * episodes panel, settings (audio language, quality, speed), pre-roll ad with a skip button,
  * resume position kept in the watch history.
@@ -20,6 +22,8 @@ var Player = (function () {
   // recovery: did the current source play, how often it was resumed, when the picture last moved
   var loadUrl = '', playedOk = false, proxyChecked = false, recoverCount = 0, recoverAt = 0;
   var lastT = 0, lastProgress = 0, stallTimer = null;
+  // engine: what plays loadUrl now; engines: url -> { first, swapped }; recovering: a reload is on its way
+  var hls = null, engine = 'tv', engines = {}, recovering = false, hlsNote = '';
   var adState = null;
 
   function build() {
@@ -217,6 +221,48 @@ var Player = (function () {
     return L.qualities[0].url;
   }
 
+  function hlsOk() { return !!(window.Hls && window.Hls.isSupported()); }
+
+  function stopHls() {
+    if (!hls) return;
+    var h = hls;
+    hls = null;
+    try { h.destroy(); } catch (e) { /* ignore */ }
+  }
+
+  function startHls(playUrl, pos) {
+    var h = new window.Hls({
+      startPosition: pos > 0 ? pos : -1,
+      abrEwmaDefaultEstimate: 8000000,      // start with the full quality, not the smallest
+      maxBufferLength: 30, maxMaxBufferLength: 60, maxBufferSize: 60 * 1000 * 1000,
+      backBufferLength: 30                  // the TV has little memory for video
+    });
+    var mediaFixes = 0;
+    hls = h;
+    h.on(window.Hls.Events.ERROR, function (ev, d) {
+      if (h !== hls || !d.fatal) return;
+      hlsNote = d.details + (d.response && d.response.code ? ' ' + d.response.code : '');
+      if (d.type === window.Hls.ErrorTypes.MEDIA_ERROR && mediaFixes < 2) {
+        mediaFixes++;
+        h.recoverMediaError();
+        var p = video.play();
+        if (p && p.catch) p.catch(function () {});
+        return;
+      }
+      onError();
+    });
+    h.loadSource(playUrl);
+    h.attachMedia(video);
+  }
+
+  /* picks the engine for a source: the suitable one first, the other after a swap in onError */
+  function pickEngine(url, playUrl) {
+    var known = engines[url];
+    if (known) return Promise.resolve(known);
+    if (!hlsOk() || !/\.m3u8?($|\?)/i.test(url)) return Promise.resolve(engines[url] = { first: 'tv', swapped: !hlsOk() });
+    return Api.engineFor(playUrl).then(function (e) { return (engines[url] = { first: e, swapped: false, now: e }); });
+  }
+
   function load(url, pos) {
     clearTimeout(loadTimer);
     if (!url) { busy(false); msg('ვიდეო ჯერ არ არის ხელმისაწვდომი'); return; }
@@ -226,14 +272,23 @@ var Player = (function () {
     if (url !== loadUrl) playedOk = false;   // a reload of the same source keeps its "it played" mark
     loadUrl = url;
     lastProgress = Date.now();
+    recovering = false;
     triedSources[url] = true;
     var token = ++loadToken;
     Api.stream(url).then(function (playUrl) {
       if (token !== loadToken || mode !== 'content') return;   // closed or another source meanwhile
-      video.src = playUrl;
-      try { video.load(); } catch (e) { /* ignore */ }
-      var p = video.play();
-      if (p && p.catch) p.catch(function () {});
+      return pickEngine(url, playUrl).then(function (e) {
+        if (token !== loadToken || mode !== 'content') return;
+        stopHls();
+        engine = e.now || e.first;
+        if (engine === 'hls') startHls(playUrl, pendingPos);
+        else {
+          video.src = playUrl;
+          try { video.load(); } catch (err) { /* ignore */ }
+        }
+        var p = video.play();
+        if (p && p.catch) p.catch(function () {});
+      });
     });
     loadTimer = setTimeout(function () {
       if (video.readyState < 2 && mode === 'content') onError();
@@ -242,7 +297,7 @@ var Player = (function () {
 
   function onError() {
     if (mode === 'ad') return endAd();
-    if (mode !== 'content') return;
+    if (mode !== 'content' || recovering) return;
     clearTimeout(loadTimer);
     var pos = video.currentTime || lastT || pendingPos || 0;
     /*
@@ -254,12 +309,23 @@ var Player = (function () {
       if (playedOk) { recoverCount++; recoverAt = pos; App.toast('კავშირი შეწყდა, ვაგრძელებ…'); }
       else proxyChecked = true;
       busy(true);
+      recovering = true;
+      stopHls();
       var token = ++loadToken, url = loadUrl;
       Api.checkProxy().then(function () {
         if (token === loadToken && mode === 'content') load(url, pos);
       });
       return;
     }
+    // the other player may manage what this one cannot
+    var eng = engines[loadUrl];
+    if (eng && !eng.swapped) {
+      eng.swapped = true;
+      eng.now = engine === 'hls' ? 'tv' : 'hls';
+      playedOk = false;
+      return load(loadUrl, pos);
+    }
+    stopHls();
     // try another language / quality before giving up
     for (var i = 0; i < item.langs.length; i++) {
       var qs = item.langs[i].qualities;
@@ -286,7 +352,7 @@ var Player = (function () {
       var head = o.status === 404 || o.status === 403 ? 'ამ ვიდეოს ფაილი სერვერზე არ არის (' + o.status + ').' : text;
       var s = r ? 'სერვისი ' + Math.round(r.uptime / 60) + ' წთ · მოთხოვნა ' + r.requests + ' · შეცდომა ' + r.errors +
         (r.last && r.last.length ? ' · ' + r.last[r.last.length - 1] : '') : 'სერვისი არ პასუხობს';
-      msg(head + '\n' + 'კოდი ' + code + ' · სია ' + (o.status || '?') + ' · ' + s);
+      msg(head + '\n' + 'ფლეერი ' + engine + (hlsNote ? ' (' + hlsNote + ')' : '') + ' · კოდი ' + code + ' · სია ' + (o.status || '?') + ' · ' + s);
     });
   }
 
@@ -333,6 +399,7 @@ var Player = (function () {
 
   function startAd(ad, then) {
     mode = 'ad';
+    stopHls();
     root.classList.add('admode');
     adState = { then: then, start: Date.now(), left: AD_SKIP };
     root.classList.add('idle');
@@ -391,6 +458,7 @@ var Player = (function () {
     triedSources = {};
     variants = null;
     loadUrl = ''; playedOk = false; proxyChecked = false; recoverCount = 0; lastT = 0;
+    engines = {}; hlsNote = ''; recovering = false;
     clearInterval(stallTimer);
     stallTimer = setInterval(watchStall, 5000);
     renderControls();
@@ -604,6 +672,8 @@ var Player = (function () {
     msg('');
     if (o.trailer) {
       mode = 'content';
+      loadUrl = ''; playedOk = false; proxyChecked = false; recoverCount = 0; lastT = 0;
+      triedSources = {}; engines = {}; hlsNote = ''; recovering = false;
       item = { title: o.title + ' · ტრეილერი', langs: [{ code: 'T', name: '', qualities: [{ q: 'HD', url: o.trailer }] }], lang: 0, ep: null, quality: null };
       renderControls();
       titleEl.textContent = item.title;
@@ -628,6 +698,7 @@ var Player = (function () {
     loadToken++;
     clearInterval(stallTimer);
     try { video.pause(); } catch (e) { /* ignore */ }
+    stopHls();
     video.removeAttribute('src');
     try { video.load(); } catch (e) { /* ignore */ }
     busy(false);
