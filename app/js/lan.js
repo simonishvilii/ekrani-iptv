@@ -55,7 +55,7 @@
     opts = opts || {};
     if (!available()) return Promise.resolve('fail');
     var code = String(1000 + Math.floor(Math.random() * 9000));
-    var start = { code: code, texts: texts(), mode: opts.mode || 'playlist' };
+    var start = { code: code, texts: Object.assign(texts(), opts.texts), mode: opts.mode || 'playlist' };
     return Promise.all([Net.luna('lanStart', start), loadQr()]).then(function (res) {
       var r = res[0];
       if (!r.ip) throw new Error('no network');
@@ -73,7 +73,7 @@
             var it = res.items && res.items[0];
             if (!it || done) return;
             if (dlg) { dlg.close(); dlg = null; }
-            U.toast(I18n.t('lan_received'));
+            U.toast(I18n.t(opts.toast || 'lan_received'));
             finish({ item: it.type === 'yt' ? { type: 'yt', key: it.key, channels: it.channels }
               : { type: it.type, name: it.name, url: it.url, server: it.server, user: it.user, pass: it.pass, epg: it.epg } });
           })['catch'](function () { /* service restarted: ask again next tick */ Net.luna('lanStart', start)['catch'](function () {}); });
@@ -85,7 +85,51 @@
     });
   }
 
+  /* Backup / restore through the 'yt' form of the phone page (its texts come from here, so the service needs no
+     change): the backup text is the answer the phone gets once the code from the TV is right. */
+  function save() {
+    return Store.exportData(Data.identities).then(function (r) {
+      if (!r.text) return Modal.alert(I18n.t('bak_save'), U.esc(I18n.t('bak_too_big')));
+      return session({
+        mode: 'yt', title: I18n.t('bak_save'), toast: 'bak_saved',
+        intro: '<div class="lan-intro">' + U.esc(I18n.t('bak_save_intro') + (r.noOrder ? ' ' + I18n.t('bak_no_order') : '')) + '</div>',
+        texts: { ytTitle: 'OnTV — ' + I18n.t('bak_save'), ytKey: I18n.t('bak_empty'), ytChannels: I18n.t('bak_empty'), send: I18n.t('bak_get'),
+          sent: I18n.t('bak_copy') + ' ' + r.text.replace(/(.{32})/g, '$1 ') }
+      });
+    });
+  }
+
+  function restore() {
+    return session({
+      mode: 'yt', title: I18n.t('bak_restore'), intro: '<div class="lan-intro">' + U.esc(I18n.t('bak_restore_intro')) + '</div>',
+      texts: { ytTitle: 'OnTV — ' + I18n.t('bak_restore'), ytKey: I18n.t('bak_empty'), ytChannels: I18n.t('bak_paste') }
+    }).then(function (r) {
+      if (!r || !r.item) return;
+      var d = Store.readBackup(r.item.channels);
+      if (!d) return Modal.alert(I18n.t('bak_restore'), U.esc(I18n.t('bak_bad')));
+      return Modal.confirm(I18n.t('bak_replace') + '\n' + d.pl.map(function (o) { return o.p.name || 'M3U'; }).join(', ')).then(function (y) {
+        if (!y) return;
+        Player.stop();
+        Store.importData(d);
+        Modal.busy(I18n.t('loading'));
+        return new Promise(function () { setTimeout(function () { location.reload(); }, 800); });   // the old caches are being removed
+      });
+    });
+  }
+
+  /* the backup holds the playlist password and the PIN: with a PIN set, it is asked first */
+  function guarded(f) {
+    if (!available()) { U.toast(I18n.t('lan_tv_only')); return Promise.resolve(); }
+    return (Store.get('pin') ? App.askPin() : Promise.resolve(true)).then(function (ok) { return ok ? f() : null; });
+  }
+
   var Lan = {
+    restore: function () { return guarded(restore); },
+    backup: function () {
+      return Modal.menu(I18n.t('bak_title'), [
+        { label: I18n.t('bak_save'), icon: 'archive', value: 'save' }, { label: I18n.t('bak_restore'), icon: 'rewind', value: 'restore' }
+      ]).then(function (v) { return v === 'save' ? guarded(save) : v === 'restore' ? guarded(restore) : null; });
+    },
     available: available,
     session: session,
     /* from Settings: on success open the normal playlist form, prefilled, to check it on the TV before saving */

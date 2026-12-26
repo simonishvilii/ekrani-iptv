@@ -19,6 +19,9 @@
   var pausedAt = 0;
   var seekAcc = 0, seekTimer = null, seekTarget = null;
   var skips = 0, lastDir = 1; // auto-skip of channels that do not play
+  var retryTimer = null;    // delayed retry of a stream that failed
+  var seekOnLoad = 0;       // seconds to jump to once the stream just loaded is ready
+  var posSaved = 0;         // when the archive position was last stored
   var sw = null;            // the channel change being timed {t0, ts}
 
   function init() {
@@ -37,7 +40,10 @@
       netWait = null;
       load(cur.url, t);
     });
-    video.addEventListener('loadedmetadata', function () { paintQuality(); applyAudio(); setTimeout(applyAudio, 1500); });
+    video.addEventListener('loadedmetadata', function () {
+      if (seekOnLoad > 0) { try { video.currentTime = seekOnLoad; } catch (e) { /* ignore */ } seekOnLoad = 0; }
+      paintQuality(); applyAudio(); setTimeout(applyAudio, 1500);
+    });
     video.addEventListener('resize', paintQuality);
     video.addEventListener('waiting', onStall);
     video.addEventListener('loadstart', function () { setBusy(true); });
@@ -48,6 +54,10 @@
       // playback is progressing: make sure the spinner / stall watchdog are off
       if (video.currentTime !== lastT && !video.paused && !spinner.classList.contains('hidden')) setBusy(false);
       lastT = video.currentTime;
+      if (cur && cur.type === 'catchup' && !seekOnLoad && video.readyState > 1) {
+        cur.pos = video.currentTime;
+        if (Date.now() - posSaved > 15000) savePos();
+      }
       if (ovState === 'info' && cur && cur.type !== 'live') paintSeek();
     });
     video.addEventListener('ended', function () {
@@ -113,14 +123,14 @@
     if (!cur || !video.getAttribute('src')) return;
     setBusy(false);
     // no network yet: wait for it instead of spending the retries
-    if (navigator.onLine === false) { waitNet(0); return; }
+    if (navigator.onLine === false) { waitNet(cur.pos); return; }
     // an MPEG-TS stream that does not play: straight to the channel's HLS address (no retries on TS)
     var tsAlt = cur.type === 'live' && !triedAlt && isTs(cur.url) && Data.altLiveUrl(cur.ch);
     if (tsAlt) { triedAlt = true; if (sw) sw.ts = 2; tsFailed(); load(tsAlt); return; }
     // one fast retry first: right after power-on the first request often fails
     if (!quick && retries === 0) {
       quick = true;
-      setTimeout(function () { if (cur) load(cur.url); }, 700);
+      retry(700);
       return;
     }
     if (cur.type === 'live' && !triedAlt) {
@@ -131,12 +141,12 @@
     if (cur.type === 'catchup' && !triedAlt && cur.ch && cur.ch.catchup && cur.ch.catchup.type === 'xtream') {
       var u = cur.url;
       var other = /\.m3u8$/.test(u) ? u.replace(/\.m3u8$/, '.ts') : (/\.ts$/.test(u) ? u.replace(/\.ts$/, '.m3u8') : '');
-      if (other) { triedAlt = true; load(other); return; }
+      if (other) { triedAlt = true; load(other, cur.pos); return; }
     }
     if (retries < 3) {
       retries++;
       showMsg(I18n.t('play_error') + ' — ' + I18n.t('retrying'));
-      setTimeout(function () { if (cur) load(cur.url); }, (cur.type === 'live' ? 1500 : 3000) * retries);
+      retry((cur.type === 'live' ? 1500 : 3000) * retries);
     } else if (cur.type === 'live' && mode === 'full' && Store.get('failNext') && skips < 5 && ovState !== 'list' && !Modal.isOpen()) {
       skips++;
       U.toast(I18n.t('ch_unavailable'));
@@ -144,6 +154,25 @@
     } else {
       showMsg(I18n.t('play_error'));
     }
+  }
+
+  /* load the same stream again after ms: an archive goes on from where it stopped (a little further on when
+     it keeps failing at the same spot). A channel change, a stop or any other load cancels it. */
+  function retry(ms) {
+    if (cur.type === 'catchup' && cur.pos > 0) {
+      cur.stuck = Math.abs(cur.pos - (cur.errPos || 0)) < 3 ? (cur.stuck || 0) + 1 : 0;
+      cur.errPos = cur.pos + cur.stuck * 5;
+      cur.pos = cur.errPos;
+    }
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(function () { if (cur) load(cur.url, cur.pos); }, ms);
+  }
+
+  /* remember how far an archive programme was watched */
+  function savePos() {
+    if (!cur || cur.type !== 'catchup' || !(cur.pos > 0)) return;
+    posSaved = Date.now();
+    Store.setArchPos(cur.ch.key, cur.prog, cur.pos);
   }
 
   function reload(text) {
@@ -178,17 +207,15 @@
   }
 
   function load(url, startAt) {
+    clearTimeout(retryTimer);
     cur.url = url;
+    cur.pos = seekOnLoad = startAt > 0 ? startAt : 0;
     netWait = null;
     if (navigator.onLine === false) { waitNet(startAt); return; }
     hideMsg();
     setBusy(true);
     video.src = url;
     try { video.load(); } catch (e) { /* ignore */ }
-    if (startAt > 0) {
-      var once = function () { video.removeEventListener('loadedmetadata', once); try { video.currentTime = startAt; } catch (e) { /* ignore */ } };
-      video.addEventListener('loadedmetadata', once);
-    }
     var p = video.play();
     if (p && p['catch']) p['catch'](function () { /* autoplay errors surface through 'error' */ });
   }
@@ -219,7 +246,7 @@
   }
 
   /* ---------- remote buttons ---------- */
-  var ACTIONS = ['none', 'list', 'groups', 'epg', 'next', 'prev', 'last', 'fav', 'info', 'audio', 'subs', 'aspect', 'rewind', 'restart', 'guide'];
+  var ACTIONS = ['none', 'list', 'groups', 'epg', 'next', 'prev', 'last', 'fav', 'info', 'audio', 'subs', 'aspect', 'rewind', 'restart', 'guide', 'sleep'];
   var BUTTONS = [
     ['ok', K.ENTER], ['left', K.LEFT], ['right', K.RIGHT], ['up', K.UP], ['down', K.DOWN],
     ['chup', K.CH_UP], ['chdown', K.CH_DOWN], ['red', K.RED], ['green', K.GREEN], ['yellow', K.YELLOW], ['blue', K.BLUE]
@@ -544,6 +571,17 @@
     ]).then(function (v) { return v === 'start' || v === 'live' ? v : null; });
   }
 
+  /* an archived programme that was left half-way: go on from there or from the start.
+     Resolves the second to start at, or null when the menu was closed. */
+  function askResume(ch, p) {
+    var pos = Store.getArchPos(ch.key, p);
+    if (!pos) return Promise.resolve(0);
+    return Modal.menu(p.t || ch.name, [
+      { label: I18n.t('resume') + ' (' + U.hhmm(p.s + pos * 1000) + ')', icon: 'play', value: 'resume' },
+      { label: I18n.t('from_start'), icon: 'rewind', value: 'start' }
+    ]).then(function (v) { return v === 'resume' ? pos : v === 'start' ? 0 : null; });
+  }
+
   function pickProg(p) {
     var ch = epgCh, now = Date.now();
     if (!ch || !p) return;
@@ -551,9 +589,9 @@
     if (p.e <= now && !(Data.canCatchup(ch, p) && p.a !== false)) { U.toast(I18n.t('no_archive')); return; }
     App.checkLock(ch.group).then(function (ok) {
       if (!ok) return null;
-      return p.e > now ? askOnAir(ch, p) : 'archive';
+      return p.e > now ? askOnAir(ch, p) : askResume(ch, p).then(function (at) { return at == null ? null : { at: at }; });
     }).then(function (how) {
-      if (!how) return;   // locked, or the menu was closed: the panel stays open
+      if (!how || !cur) return;   // locked, or the menu was closed: the panel stays open
       hideOverlay();
       var o = contextFor(ch);
       if (how === 'live') {
@@ -561,6 +599,7 @@
         o.keepMode = true;
         Player.playLive(ch, o);
       } else {
+        o.startAt = how.at || 0;
         Player.playCatchup(ch, p, o);   // 'start' or an archived programme: from its beginning
       }
       if (Player.onChannelChange) Player.onChannelChange(ch, o.index, o.gid);
@@ -663,6 +702,7 @@
         else { video.currentTime = 0; showInfo(); }
         break;
       case 'guide': Player.exitFull(); App.show('guide'); break;
+      case 'sleep': App.sleepMenu(); break;
       case 'golive': goLive(); break;
     }
   }
@@ -671,14 +711,15 @@
   function playerMenu() {
     if (!cur) return;
     var acts = cur.type === 'live'
-      ? ['list', 'groups', 'epg', 'fav', 'last', 'audio', 'subs', 'aspect', 'rewind', 'restart', 'guide']
-      : ['audio', 'subs', 'aspect', 'restart'];
+      ? ['list', 'groups', 'epg', 'fav', 'last', 'audio', 'subs', 'aspect', 'rewind', 'restart', 'guide', 'sleep']
+      : ['audio', 'subs', 'aspect', 'restart', 'sleep'];
     if (cur.type === 'catchup') acts = ['golive', 'epg', 'list'].concat(acts);
     if (!cur.ch || !cur.ch.catchup) acts = acts.filter(function (a) { return cur.type !== 'live' || (a !== 'rewind' && a !== 'restart'); });
-    var icons = { list: 'list', groups: 'folder', epg: 'archive', fav: 'star', last: 'left', guide: 'guide', rewind: 'rewind', restart: 'rewind', golive: 'live', audio: 'play', subs: 'list', aspect: 'tv' };
+    var icons = { list: 'list', groups: 'folder', epg: 'archive', fav: 'star', last: 'left', guide: 'guide', rewind: 'rewind', restart: 'rewind', golive: 'live', audio: 'play', subs: 'list', aspect: 'tv', sleep: 'archive' };
     var items = acts.map(function (a) {
       var label = a === 'golive' ? I18n.t('back_to_live') : actLabel(a);
       if (a === 'fav' && cur.ch && Store.isFav('live', cur.ch.key)) label += ' ★';
+      if (a === 'sleep' && App.sleepLeft()) label += ' (' + App.sleepLeft() + ')';
       return { label: label, icon: icons[a] || '', value: a };
     });
     hideOverlay();
@@ -862,6 +903,9 @@
     playLive: function (ch, opts) {
       opts = opts || {};
       pausedAt = 0;
+      savePos();
+      clearTimeout(retryTimer);
+      seekOnLoad = 0;
       cur = { type: 'live', ch: ch, list: opts.list || null, index: opts.index || 0, listName: opts.listName || '', gid: opts.gid || '' };
       triedAlt = false; retries = 0; quick = false;
       applyAspect();
@@ -887,12 +931,14 @@
     },
 
     askOnAir: askOnAir,
+    askResume: askResume,
 
     playCatchup: function (ch, prog, opts) {
       opts = opts || {};
       var url = Data.catchupUrl(ch, prog);
       if (!url) { U.toast(I18n.t('no_archive')); return; }
       sw = null;
+      savePos();
       cur = { type: 'catchup', ch: ch, prog: prog, list: opts.list || null, index: opts.index || 0, listName: opts.listName || '', gid: opts.gid || '' };
       triedAlt = false; retries = 0; quick = false;
       applyAspect();
@@ -942,9 +988,12 @@
     },
 
     stop: function () {
+      savePos();
       netWait = null;
       sw = null;
       warmUrl = null;
+      seekOnLoad = 0;
+      clearTimeout(retryTimer);
       clearTimeout(stallTimer);
       cur = null;
       video.pause();
@@ -958,7 +1007,9 @@
     /* app goes to background / comes back */
     suspend: function () {
       if (!cur) return;
-      Player._resume = { pos: video.currentTime };
+      savePos();
+      clearTimeout(retryTimer);
+      Player._resume = { pos: cur.pos };
       video.pause();
       if (cur.type === 'live') { video.removeAttribute('src'); try { video.load(); } catch (e) { /* ignore */ } }
     },

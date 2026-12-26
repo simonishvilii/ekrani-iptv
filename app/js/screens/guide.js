@@ -142,7 +142,7 @@
         return;
       }
       if (!Data.canCatchup(ch, p)) { U.toast(I18n.t('no_archive')); return; }
-      Player.playCatchup(ch, p, opts);
+      Player.askResume(ch, p).then(function (at) { if (at != null) { opts.startAt = at; Player.playCatchup(ch, p, opts); } });
     });
   }
 

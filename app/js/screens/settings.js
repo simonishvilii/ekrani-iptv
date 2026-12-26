@@ -79,6 +79,8 @@
     out.push({ type: 'choice', key: 'failNext', label: I18n.t('fail_next'), opts: [{ v: true, l: onOff(true) }, { v: false, l: onOff(false) }] });
     out.push({ type: 'choice', key: 'aspect', label: I18n.t('aspect'), opts: ['contain', 'cover', 'fill'].map(function (a) { return { v: a, l: I18n.t('aspect_' + a) }; }) });
 
+    out.push({ type: 'action', id: 'sleep', label: I18n.t('act_sleep'), value: App.sleepLeft() || I18n.t('off') });
+
     out.push({ h: I18n.t('channels_section') });
     var nHidden = Data.hiddenChannels().length;
     out.push({ type: 'action', id: 'ch_hidden', label: I18n.t('ch_hidden'), value: nHidden ? String(nHidden) : '' });
@@ -89,7 +91,7 @@
     out.push({ h: I18n.t('guide') });
     var shifts = [];
     for (var s = -12; s <= 12; s++) shifts.push({ v: s, l: (s > 0 ? '+' : '') + s + ' ' + I18n.t('hours') });
-    out.push({ type: 'choice', key: 'epgShift', label: I18n.t('epg_shift'), opts: shifts, reload: true });
+    out.push({ type: 'choice', key: 'epgShift', label: I18n.t('epg_shift'), opts: shifts });
     out.push({ type: 'choice', key: 'updateHours', label: I18n.t('update_interval'), opts: [0, 6, 12, 24, 48, 72].map(function (h) { return { v: h, l: h ? h + ' ' + I18n.t('hours') : I18n.t('on_start') }; }) });
     out.push({ type: 'action', id: 'refresh', label: I18n.t('refresh') + ' (' + I18n.t('playlists') + ' + EPG)' });
     out.push({ type: 'info', id: 'epg_status', label: I18n.t('epg_status'), value: epgText() });
@@ -112,6 +114,7 @@
     }
 
     out.push({ h: I18n.t('options') });
+    out.push({ type: 'action', id: 'backup', label: I18n.t('bak_title') });
     out.push({ type: 'action', id: 'clear_history', label: I18n.t('clear_history') });
     out.push({ type: 'action', id: 'clear_favorites', label: I18n.t('clear_favorites') });
 
@@ -217,7 +220,7 @@
     if (r.key === 'aspect') Player.applyAspect();
     if (r.key === 'ytMinMin') YtChannels.rebuild();
     render();
-    if (r.reload) App.scheduleReload();
+    if (r.key === 'epgShift') Epg.shiftChanged();
   }
 
   function activate() {
@@ -236,6 +239,8 @@
       case 'add': App.editPlaylist(null).then(render); break;
       case 'refresh': App.reload(true); break;
       case 'lan': Lan.open(); break;
+      case 'sleep': App.sleepMenu().then(render); break;
+      case 'backup': Lan.backup(); break;
       case 'yt_add': ytAdd(''); break;
       case 'yt_refresh': {
         var bz = Modal.busy(I18n.t('yt_refreshing'));
@@ -268,7 +273,7 @@
         App.askPin().then(function (ok) { if (ok) { Store.set('pin', ''); Store.setList('locked', []); render(); U.toast(I18n.t('done')); } });
         break;
       case 'clear_history':
-        Modal.confirm(I18n.t('clear_history') + '?').then(function (y) { if (y) { Store.setList('recent', []); Store.setList('pos', []); U.toast(I18n.t('done')); } });
+        Modal.confirm(I18n.t('clear_history') + '?').then(function (y) { if (y) { Store.setList('recent', []); Store.setList('pos', []); Store.setList('archpos', []); U.toast(I18n.t('done')); } });
         break;
       case 'clear_favorites':
         Modal.confirm(I18n.t('clear_favorites') + '?').then(function (y) {

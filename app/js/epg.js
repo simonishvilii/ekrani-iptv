@@ -32,6 +32,13 @@
 
   function noop() {}
 
+  /* what a channel's guide is stored under. Not the channel key: that is the stream address in an M3U playlist, and
+     when the provider changes it (a new token) the whole guide would have to be downloaded again. */
+  function gkey(ch) {
+    if (ch.streamId) return ch.key;
+    return ch._g || (ch._g = 'n|' + (ch.tvgId || '') + '|' + (ch.tvgName || '') + '|' + (ch.orig ? ch.orig.name : ch.name));
+  }
+
   function setStatus(st) {
     status = st;
     statusListeners.forEach(function (f) { try { f(st); } catch (e) { console.error(e); } });
@@ -91,10 +98,11 @@
   function buildIndex(channels) {
     var byId = {}, byName = {};
     channels.forEach(function (c) {
-      if (c.tvgId) (byId[c.tvgId.toLowerCase()] = byId[c.tvgId.toLowerCase()] || []).push(c.key);
+      var g = gkey(c), id = (c.tvgId || '').toLowerCase();
+      if (id && (!byId[id] || byId[id].indexOf(g) < 0)) (byId[id] = byId[id] || []).push(g);
       [c.tvgName, c.orig ? c.orig.name : c.name, c.name].forEach(function (n) {
         var k = U.normName(n);
-        if (k && (!byName[k] || byName[k].indexOf(c.key) < 0)) (byName[k] = byName[k] || []).push(c.key);
+        if (k && (!byName[k] || byName[k].indexOf(g) < 0)) (byName[k] = byName[k] || []).push(g);
       });
     });
     return { byId: byId, byName: byName };
@@ -179,6 +187,32 @@
         return [self.prefix + k, tidy(byKey[k])];
       }));
     });
+  };
+
+  /* a source failed but another one worked: its channels keep what the previous guide had for them.
+     bad: {source index: true}, old: prefix of the previous guide */
+  Sink.prototype.keepOld = function (channels, bad, old, from) {
+    var self = this, seen = {};
+    var keys = channels.map(gkey).filter(function (k) {
+      if (seen[k] || (self.written[k] && !bad[self.owner[k]])) return false;
+      return (seen[k] = true);
+    });
+    function step(i) {
+      if (i >= keys.length) return Promise.resolve();
+      var part = keys.slice(i, i + 20);
+      return Promise.all(part.map(function (k) { return Cache.get(old + k); })).then(function (rows) {
+        var out = [];
+        rows.forEach(function (l, j) {
+          l = (l || []).filter(function (r) { return r[1] > from; });
+          if (!l.length) return;
+          // a half-downloaded channel: whichever of the two lists reaches further
+          if (self.written[part[j]] && l[l.length - 1][1] < self.chEnd[part[j]]) return;
+          out.push([self.prefix + part[j], l]);
+        });
+        return out.length ? Cache.setMany(out) : null;
+      }).then(function () { return step(i + 20); });
+    }
+    return step(0);
   };
 
   /* ---------- sources ---------- */
@@ -341,7 +375,7 @@
       var sig = urls.map(function (u) { return u.url + (u.shift ? '@' + u.shift : ''); }).join('|');
       return Cache.get(metaKey).then(function (meta) {
         if (seq !== loadSeq) return false;
-        var usable = !!(meta && meta.v === 2 && meta.urls === sig && meta.gen);
+        var usable = !!(meta && meta.v === 3 && meta.urls === sig && meta.gen);
         if (usable) {
           activate(plId, meta.gen);
           setStatus({ state: 'ready', time: meta.time, n: meta.n });
@@ -364,7 +398,7 @@
         };
         if (!usable && !quiet) U.toast(I18n.t('loading_epg'));
         progress(ctx, 0, 0);
-        var p = Promise.resolve();
+        var p = Promise.resolve(), bad = {}, good = 0;
         urls.forEach(function (u, i) {
           p = p.then(function () {
             ctx.idx = i;
@@ -372,6 +406,14 @@
             ctx.sink.shift = Math.round((u.shift || 0) * 3600);
             return fetchSource(u.url, channels, ctx)['catch'](function (e) {
               if (e.cancelled) throw e;
+              // one more try: a short network break must not cost this source a day
+              return U.sleep(5000).then(function () {
+                if (ctx.seq !== loadSeq) throw cancelled();
+                return fetchSource(u.url, channels, ctx);
+              });
+            }).then(function () { good++; }, function (e) {
+              if (e.cancelled) throw e;
+              bad[i] = true;
               ctx.failed = true;
               ctx.error = e && e.message ? e.message : String(e);
               console.warn('EPG failed', u, e);
@@ -380,8 +422,8 @@
         });
         return p.then(function () {
           if (seq !== loadSeq) { Cache.removePrefix(genPrefix(plId, gen)); return false; }
-          // keep the previous guide when the new download failed half-way
-          if (!ctx.sink.count || (ctx.failed && usable)) {
+          // keep the previous guide when no source could be read
+          if (!ctx.sink.count || (!good && usable)) {
             Cache.removePrefix(genPrefix(plId, gen));
             if (usable) setStatus({ state: 'ready', time: meta.time, n: meta.n, err: ctx.error || I18n.t('no_epg') });
             else {
@@ -391,7 +433,11 @@
             return usable;
           }
           var time = Date.now();
-          return Cache.set(metaKey, { v: 2, time: time, urls: sig, gen: gen, n: ctx.sink.count, end: ctx.sink.end, cover: ctx.sink.cover() }).then(function () {
+          var kept = ctx.failed && usable ? ctx.sink.keepOld(channels, bad, genPrefix(plId, meta.gen), ctx.win.from) : Promise.resolve();
+          return kept.then(function () {
+            if (seq !== loadSeq) throw cancelled();
+            return Cache.set(metaKey, { v: 3, time: time, urls: sig, gen: gen, n: ctx.sink.count, end: ctx.sink.end, cover: ctx.sink.cover() });
+          }).then(function () {
             if (seq !== loadSeq) return false;
             activate(plId, gen);
             setStatus({ state: 'ready', time: time, n: ctx.sink.count, err: ctx.failed ? ctx.error : '' });
@@ -428,7 +474,7 @@
     ensure: function (ch) {
       ch = alias(ch);
       if (!ch || ch.kind !== 'live') return Promise.resolve(null);
-      if (src) return readChannel(ch.key);
+      if (src) return readChannel(gkey(ch));
       if (!useApi || !xt || !ch.streamId || lazyLoaded[ch.key]) return Promise.resolve(progs[ch.key] || null);
       lazyLoaded[ch.key] = true;
       var shift = (Store.get('epgShift') || 0) * 3600000;
@@ -454,9 +500,10 @@
     get: function (ch) {
       ch = alias(ch);
       if (!ch) return null;
-      if (src && progGen[ch.key] !== src.gen && ch.kind === 'live') readChannel(ch.key);
-      else if (progs[ch.key]) touch(ch.key);
-      return progs[ch.key] || null;
+      var g = gkey(ch);
+      if (src && progGen[g] !== src.gen && ch.kind === 'live') readChannel(g);
+      else if (progs[g]) touch(g);
+      return progs[g] || null;
     },
 
     /* index of the programme playing at time t */
@@ -490,13 +537,15 @@
       limit = limit || 200;
       var out = [], seen = {}, now = Date.now();
       if (q.length < 2) return Promise.resolve(out);
+      var chans = {};
+      Data.state.live.forEach(function (c) { var g = gkey(c); (chans[g] = chans[g] || []).push(c); });
       function hit(key, list) {
-        var ch = Data.channel(key);
-        if (!ch || ch.hidden) return;
-        list.forEach(function (p) {
-          if (p.e < now - 14 * 86400000 || (p.t || '').toLowerCase().indexOf(q) < 0) return;
-          var id = key + p.s;
-          if (!seen[id]) { seen[id] = 1; out.push({ ch: ch, p: p }); }
+        (chans[key] || []).forEach(function (ch) {
+          list.forEach(function (p) {
+            if (p.e < now - 14 * 86400000 || (p.t || '').toLowerCase().indexOf(q) < 0) return;
+            var id = ch.key + p.s;
+            if (!seen[id]) { seen[id] = 1; out.push({ ch: ch, p: p }); }
+          });
         });
       }
       var done;
@@ -522,6 +571,12 @@
         });
         return out.slice(0, limit);
       });
+    },
+
+    /* the time shift setting changed: it is applied when the lists are read, nothing has to be downloaded */
+    shiftChanged: function () {
+      progs = {}; progGen = {}; touched = {}; held = 0; reading = {}; lazyLoaded = {};
+      emit();
     },
 
     hasData: function () { return !!src || held > 0 || useApi; }

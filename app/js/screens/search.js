@@ -77,7 +77,7 @@
       if (!ok) return;
       var all = Data.liveList('__all');
       var o = { list: all, index: Math.max(0, all.indexOf(ch)), listName: I18n.t('all_channels'), gid: '__all', full: true };
-      if (p.e <= now) { Player.playCatchup(ch, p, o); return; }
+      if (p.e <= now) { Player.askResume(ch, p).then(function (at) { if (at != null) { o.startAt = at; Player.playCatchup(ch, p, o); } }); return; }
       // on air: from the start (archive) or live, as in the guide
       Player.askOnAir(ch, p).then(function (how) {
         if (how === 'start') Player.playCatchup(ch, p, o);

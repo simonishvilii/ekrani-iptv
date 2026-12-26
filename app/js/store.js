@@ -80,7 +80,7 @@
       if (id === Store.LOCAL_ID) Store.set('localPlGone', true);
       playlists = playlists.filter(function (p) { return p.id !== id; });
       save('playlists', playlists);
-      ['fav_live_', 'fav_movie_', 'fav_series_', 'recent_', 'locked_', 'last_', 'chedit_', 'chorder_', 'chaspect_', 'chaudio_', 'reminders_', 'watch_', 'lastplay_'].forEach(function (k) {
+      ['fav_live_', 'fav_movie_', 'fav_series_', 'recent_', 'locked_', 'last_', 'chedit_', 'chorder_', 'chaspect_', 'chaudio_', 'reminders_', 'watch_', 'lastplay_', 'archpos_', 'chids_'].forEach(function (k) {
         try { localStorage.removeItem(PREFIX + k + id); } catch (e) { /* ignore */ }
       });
       Cache.remove('pl:' + id);
@@ -155,6 +155,17 @@
       var finished = dur > 0 && pos > dur * 0.95;
       if (!finished && pos > 30) l.unshift({ key: key, pos: pos, dur: dur, t: Date.now(), meta: meta });
       Store.setList('pos', l.slice(0, 60));
+    },
+    /* how far an archive programme of a channel was watched: [{key, s (its start), pos (seconds)}] */
+    getArchPos: function (key, prog) {
+      var l = Store.list('archpos');
+      for (var i = 0; i < l.length; i++) if (l[i].key === key && l[i].s === prog.s) return l[i].pos;
+      return 0;
+    },
+    setArchPos: function (key, prog, pos) {
+      var l = Store.list('archpos').filter(function (p) { return !(p.key === key && p.s === prog.s); });
+      if (pos > 60 && pos < (prog.e - prog.s) / 1000 * 0.95) l.unshift({ key: key, s: prog.s, pos: Math.floor(pos) });
+      Store.setList('archpos', l.slice(0, 40));
     }
   };
 
@@ -211,6 +222,147 @@
     },
     /* delete every key that starts with prefix */
     removePrefix: function (p) { return tx('readwrite', function (s) { return s['delete'](IDBKeyRange.bound(p, p + String.fromCharCode(0xffff))); }); }
+  };
+
+  /* --- backup: playlists, settings, favourites … as one short text (taken and given back through the phone page) ---
+     "ONTV1.<checksum>.<LZW, base64url>." An M3U channel's key is its address (long, with the token), so channels
+     are written as [name, tvgId, group] under the keys 'bk:N'; Data finds them again when the playlist loads. */
+  var BK_MAX = 7000;          // the phone form takes 8000 characters
+  var BK_LISTS = ['fav_live', 'locked', 'fav_youtube'], BK_MAPS = ['chedit', 'chaspect', 'chaudio'];
+
+  function sum(bytes) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 16777619) >>> 0;
+    return h.toString(36);
+  }
+  function pack(text) {
+    var bytes = new TextEncoder().encode(text), dict = {}, n = 256, w = '', out = '', acc = 0, bits = 0, i;
+    function put(code) {
+      var width = Math.max(9, n.toString(2).length);
+      for (var b = width - 1; b >= 0; b--) {
+        acc = acc << 1 | code >> b & 1;
+        if (++bits === 8) { out += String.fromCharCode(acc); acc = bits = 0; }
+      }
+    }
+    function code(s) { return s.length === 1 ? s.charCodeAt(0) : dict['k' + s]; }
+    for (i = 0; i < bytes.length; i++) {
+      var c = String.fromCharCode(bytes[i]);
+      if (!w || code(w + c) != null) { w += c; continue; }
+      put(code(w));
+      dict['k' + w + c] = n++;
+      w = c;
+    }
+    if (w) put(code(w));
+    if (bits) out += String.fromCharCode(acc << 8 - bits);
+    return 'ONTV1.' + sum(bytes) + '.' + btoa(out).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') + '.';
+  }
+  function unpack(text) {
+    var m = /ONTV1\.([0-9a-z]+)\.([\w-]+)\./.exec(String(text || '').replace(/\s+/g, ''));
+    if (!m) return null;
+    try {
+      var bin = atob(m[2].replace(/-/g, '+').replace(/_/g, '/')), dict = [], out = [], prev = null, pos = 0, total = bin.length * 8, i;
+      for (;;) {
+        // the writer had one entry more than the reader has at this point (none before the first code)
+        var width = Math.max(9, (256 + dict.length + (prev ? 1 : 0)).toString(2).length), code = 0;
+        if (pos + width > total) break;
+        for (i = 0; i < width; i++, pos++) code = code << 1 | bin.charCodeAt(pos >> 3) >> 7 - (pos & 7) & 1;
+        var s = code < 256 ? String.fromCharCode(code) : dict[code - 256];
+        if (s == null) { if (!prev || code !== 256 + dict.length) return null; s = prev + prev[0]; }
+        if (prev) dict.push(prev + s[0]);
+        for (i = 0; i < s.length; i++) out.push(s.charCodeAt(i));
+        prev = s;
+      }
+      var bytes = new Uint8Array(out);
+      if (sum(bytes) !== m[1]) return null;
+      return JSON.parse(new TextDecoder('utf-8').decode(bytes));
+    } catch (e) { return null; }
+  }
+
+  function isMap(m) { return !!m && typeof m === 'object' && !Array.isArray(m); }
+  function kind(v) { return Array.isArray(v) ? 'array' : typeof v; }
+
+  /* ids(playlist): promise of {channel key: [name, tvgId, group]}. Resolves {text, noOrder}, text null when it is too long */
+  Store.exportData = function (ids) {
+    var d = { v: 1, set: {}, pl: [], act: activeId, yt: load('ytChannels', []) };
+    Object.keys(DEFAULTS).forEach(function (k) { if (settings[k] !== DEFAULTS[k]) d.set[k] = settings[k]; });
+    return playlists.filter(function (p) { return p.id !== Store.LOCAL_ID; }).reduce(function (chain, p) {
+      return chain.then(function () { return p.type === 'xtream' ? {} : ids(p); }).then(function (known) {
+        var o = { p: p }, bk = {}, list = [];
+        var missing = load('chids_' + p.id, {});
+        function key(k) {
+          var id = known[k] || missing[k];
+          if (!id) return k;
+          if (!bk[k]) { bk[k] = 'bk:' + list.length; list.push(id); }
+          return bk[k];
+        }
+        BK_LISTS.concat('chorder').forEach(function (n) {
+          var l = load(n + '_' + p.id, []);
+          if (l.length) o[n] = n === 'locked' || n === 'fav_youtube' ? l : l.map(key);
+          if (n === 'fav_youtube' && l.length) o.favmeta = load('favmeta_' + p.id, undefined);
+        });
+        BK_MAPS.forEach(function (n) {
+          var m = load(n + '_' + p.id, {}), out = {};
+          Object.keys(m).forEach(function (k) {
+            out[key(k)] = n === 'chedit' && m[k] && m[k].epg ? Object.assign({}, m[k], { epg: key(m[k].epg) }) : m[k];
+          });
+          if (Object.keys(m).length) o[n] = out;
+        });
+        o.ids = list;
+        d.pl.push(o);
+      });
+    }, Promise.resolve()).then(function () {
+      var text = pack(JSON.stringify(d)), noOrder = false;
+      if (text.length > BK_MAX) {
+        // a changed channel order names every channel of the playlist: the rest matters more
+        d.pl.forEach(function (o) {
+          if (!o.chorder) return;
+          delete o.chorder;
+          noOrder = true;
+          var used = JSON.stringify([o.fav_live, o.chedit, o.chaspect, o.chaudio]);
+          o.ids = o.ids.map(function (id, i) { return used.indexOf('"bk:' + i + '"') >= 0 ? id : 0; });
+        });
+        text = pack(JSON.stringify(d));
+      }
+      return { text: text.length > BK_MAX ? null : text, noOrder: noOrder };
+    });
+  };
+
+  /* the checked contents of a backup text, or null */
+  Store.readBackup = function (text) {
+    var d = unpack(text);
+    if (!isMap(d) || d.v !== 1 || !isMap(d.set) || !Array.isArray(d.pl)) return null;
+    d.pl = d.pl.filter(function (o) {
+      return isMap(o) && isMap(o.p) && /^\w+$/.test(o.p.id) && o.p.id !== Store.LOCAL_ID && (o.p.type === 'm3u' || o.p.type === 'xtream');
+    });
+    return d;
+  };
+
+  /* replaces the playlists and settings with those of the backup; the app has to be restarted afterwards */
+  Store.importData = function (d) {
+    playlists.map(function (p) { return p.id; }).forEach(function (id) { if (id !== Store.LOCAL_ID) Store.deletePlaylist(id); });
+    var set = { m133: true, m135: true, m1320: true };
+    if (settings.localPlGone) set.localPlGone = true;
+    Object.keys(DEFAULTS).forEach(function (k) {
+      var v = d.set[k];
+      if (typeof v === typeof DEFAULTS[k] || (k === 'tz' && typeof v === 'number')) set[k] = v;
+    });
+    settings = Object.assign({}, DEFAULTS, set);
+    save('settings', settings);
+    d.pl.forEach(function (o) {
+      var p = { id: o.p.id, type: o.p.type };
+      ['name', 'url', 'server', 'user', 'pass', 'epg'].forEach(function (k) { if (o.p[k] != null) p[k] = String(o.p[k]); });
+      Store.savePlaylist(p);
+      BK_LISTS.concat('chorder').forEach(function (n) {
+        if (Array.isArray(o[n])) save(n + '_' + p.id, o[n].filter(function (x) { return typeof x === 'string'; }));
+      });
+      BK_MAPS.forEach(function (n) { if (isMap(o[n])) save(n + '_' + p.id, o[n]); });
+      if (o.favmeta && kind(o.favmeta) === kind(load('favmeta_' + p.id, o.favmeta))) save('favmeta_' + p.id, o.favmeta);
+      var ids = {};
+      (Array.isArray(o.ids) ? o.ids : []).forEach(function (id, i) { if (Array.isArray(id)) ids['bk:' + i] = id.map(String); });
+      save('chids_' + p.id, ids);
+    });
+    if (Store.playlist(d.act)) Store.setActive(d.act);
+    if (Array.isArray(d.yt)) save('ytChannels', d.yt.filter(function (c) { return isMap(c) && typeof c.id === 'string'; }));
   };
 
   I18n.setLang(settings.lang);

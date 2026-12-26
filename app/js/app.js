@@ -3,7 +3,7 @@
   'use strict';
   var K = U.KEY;
 
-  var VERSION = '1.3.36';
+  var VERSION = '1.3.37';
 
   var NAV = [
     { id: 'live', icon: 'live', screen: function () { return Live; } },
@@ -17,7 +17,6 @@
   var sessionUnlocked = {};
   var okTimer = null, okLong = false, okDown = false;
   var numBuf = '', numTimer = null;
-  var reloadTimer = null;
 
   function buildSidebar() {
     sidebar = document.getElementById('sidebar');
@@ -62,7 +61,7 @@
   /* -------- time zone -------- */
   function parseOffset(v) {
     // "+0400", "+04:00", "-0330" -> minutes
-    var m = /^([+-])(d{2}):?(d{2})$/.exec(String(v || '').trim());
+    var m = /^([+-])(\d{2}):?(\d{2})$/.exec(String(v || '').trim());
     if (!m) return null;
     return (m[1] === '-' ? -1 : 1) * (parseInt(m[2], 10) * 60 + parseInt(m[3], 10));
   }
@@ -222,6 +221,34 @@
     window.close();
   }
 
+  /* -------- sleep timer: stops the picture after the chosen time -------- */
+  var sleepAt = 0, sleepAsk = null, sleepAsked = false;
+  function sleepSet(min) {
+    sleepAt = min ? Date.now() + min * 60000 : 0;
+    sleepAsked = false;
+    U.toast(I18n.t('act_sleep') + ': ' + (min ? min + ' ' + I18n.t('min_unit') : I18n.t('off')));
+  }
+  function sleepTick() {
+    if (!sleepAt) return;
+    var left = sleepAt - Date.now();
+    if (left < -120000) { sleepAt = 0; return; }   // the TV was off when the time came
+    if (left <= 0) {
+      sleepAt = 0;
+      if (sleepAsk) { sleepAsk.close(); sleepAsk = null; }
+      if (window.YtPlayer && YtPlayer.isOpen()) YtPlayer.close();
+      if (Player.current()) Player.stop();
+      return;
+    }
+    if (left > 60000 || sleepAsked) return;
+    sleepAsked = true;
+    if (Modal.isOpen()) { U.toast(I18n.t('sleep_soon'), 8000); return; }
+    Modal.confirm(I18n.t('sleep_soon'), I18n.t('sleep_more'), I18n.t('ok')).then(function (more) {
+      sleepAsk = null;
+      if (more) sleepSet(30);
+    });
+    sleepAsk = Modal.top();
+  }
+
   /* -------- playlist form -------- */
   function editPlaylist(pl) {
     var isNew = !pl || !pl.id;   // a prefilled object without id (from the phone) is new too
@@ -244,7 +271,8 @@
       if (v.type === 'm3u') out.url = v.url; else { out.server = Xtream.normBase(v.server); out.user = v.user; out.pass = v.pass; }
       var first = Store.playlists().length === 0;
       Store.savePlaylist(out);
-      if (out.id) Cache.remove('pl:' + out.id);
+      // the old copy of an M3U playlist is kept: favourites etc. are carried over from it to the new addresses
+      if (out.id && !(pl.type === 'm3u' && out.type === 'm3u')) Cache.remove('pl:' + out.id);
       if (first || isNew) { Store.setActive(out.id); App.reload(true); }
       return out;
     });
@@ -275,8 +303,9 @@
     Lan.session({
       title: I18n.t('welcome_title'),
       intro: '<div class="lan-intro">' + U.esc(I18n.t('welcome_text')) + '</div>',
-      buttons: [{ v: 'tv', l: I18n.t('lan_enter_tv'), primary: true }]
+      buttons: [{ v: 'tv', l: I18n.t('lan_enter_tv'), primary: true }, { v: 'bak', l: I18n.t('bak_restore') }]
     }).then(function (r) {
+      if (r === 'bak') { Lan.restore().then(welcome); return; }
       if (r && r.item) onTv(r.item);
       else if (r === 'fail') plain();
       else onTv();   // "type on the TV", or Back
@@ -346,6 +375,13 @@
     },
 
     editPlaylist: editPlaylist,
+
+    sleepLeft: function () { return sleepAt ? Math.max(1, Math.ceil((sleepAt - Date.now()) / 60000)) + ' ' + I18n.t('min_unit') : ''; },
+    sleepMenu: function () {
+      var items = [15, 30, 60, 90, 120].map(function (m) { return { label: m + ' ' + I18n.t('min_unit'), value: m }; });
+      if (sleepAt) items.unshift({ label: I18n.t('off') + ' (' + App.sleepLeft() + ')', value: 'off' });
+      return Modal.menu(I18n.t('act_sleep'), items, sleepAt ? 0 : 1).then(function (m) { if (m != null) sleepSet(m === 'off' ? 0 : m); });
+    },
     version: VERSION,
     applyTz: applyTz,
 
@@ -375,11 +411,6 @@
       });
     },
 
-    scheduleReload: function () {
-      clearTimeout(reloadTimer);
-      reloadTimer = setTimeout(function () { App.reload(true); }, 2500);
-    },
-
     /* language change: rebuild every screen */
     rebuild: function () {
       Player.stop();
@@ -400,6 +431,7 @@
       [Live, Guide, YouTube, Search, Settings].forEach(function (s) { s.build(); });
       applyTz(false);
       setInterval(tickClock, 5000);
+      setInterval(sleepTick, 2000);
       Reminders.start();
       // YouTube channels from Settings: cached lists now, the network a bit later and every 3 h
       setTimeout(function () { YtChannels.refresh(); }, 3000);

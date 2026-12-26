@@ -31,17 +31,19 @@
       return Net.text(pl.url).then(function (txt) {
         if (!/#EXTINF/i.test(txt)) throw new Error('Not an M3U playlist');
         var data = M3U.parse(txt);
+        if (c && c.data && c.data.items) D.old = c.data.items;
         Cache.set(key, { time: Date.now(), url: pl.url, data: data });
         return data;
       }).catch(function (e) {
         // a playlist file of a test build that a later package no longer has: its last copy, quietly
+        if (c && c.url !== pl.url) c = null;   // the address was changed: not the old playlist's channels
         if (c && !/^https?:\/\//i.test(pl.url)) return c.data;
         if (c) { U.toast(I18n.t('load_error') + ': ' + e.message); return c.data; }
         throw e;
       });
     }).then(function (data) {
       // films / series entries of a playlist are not shown (the app has no such sections)
-      D.live = data.items.filter(function (it) { return it.kind !== 'movie' && it.kind !== 'series'; });
+      D.live = liveOnly(data.items);
       return { epgUrls: pl.epg ? epgSources(pl.epg) : (data.epgUrls || []) };
     });
   }
@@ -120,6 +122,87 @@
     return out;
   }
 
+  /* ---- a playlist whose stream addresses changed (new token, new server) ----
+     An M3U channel is known by its address, and favourites, names, order … are stored under it. When a stored
+     address is gone from the playlist, the same channel is looked for by name / tvg-id and the entries are moved.
+     'chids' keeps [name, tvgId, group] of those not found (yet), and of the 'bk:N' keys a restored backup uses. */
+  var REF_LISTS = ['fav_live', 'recent', 'chorder'], REF_ROWS = ['reminders', 'archpos'], REF_MAPS = ['chedit', 'chaspect', 'chaudio'];
+
+  function liveOnly(items) { return items.filter(function (it) { return it.kind !== 'movie' && it.kind !== 'series'; }); }
+
+  function setKeys(list) {
+    var used = {};
+    list.forEach(function (c, i) {
+      if (used[c.key]) c.key = c.key + '#' + i; // same URL twice in a playlist
+      used[c.key] = true;
+    });
+    return list;
+  }
+
+  /* run every stored channel key through f(key) -> key and save what changed */
+  function mapRefs(f) {
+    REF_LISTS.forEach(function (n) {
+      var l = Store.list(n), seen = {}, ch = false;
+      var out = l.map(function (k) { var x = f(k); if (x !== k) ch = true; return x; });
+      if (ch) Store.setList(n, out.filter(function (k) { if (seen[k]) return false; return (seen[k] = true); }));
+    });
+    REF_ROWS.forEach(function (n) {
+      var l = Store.list(n), ch = false;
+      l.forEach(function (r) { var x = f(r.key); if (x !== r.key) { r.key = x; ch = true; } });
+      if (ch) Store.setList(n, l);
+    });
+    REF_MAPS.forEach(function (n) {
+      var m = Store.map(n), out = {}, ch = false;
+      Object.keys(m).forEach(function (k) {
+        var x = f(k), v = m[k];
+        if (n === 'chedit' && v && v.epg) { var e = f(v.epg); if (e !== v.epg) { v.epg = e; ch = true; } }
+        if (x !== k) ch = true;
+        if (x === k || !(x in m)) out[x] = v;
+      });
+      if (ch) Store.setMap(n, out);
+    });
+    var last = Store.lastChannel(), nl = last && f(last);
+    if (nl !== last) { Store.setLastChannel(nl); Store.setLastPlay({ key: nl, url: '', group: '' }); }
+  }
+
+  /* {key: [name, tvgId, group]} of a stored M3U playlist, for the backup */
+  function identities(pl) {
+    return Cache.get('pl:' + pl.id).then(function (c) {
+      var out = {};
+      setKeys(liveOnly((c && c.data && c.data.items) || [])).forEach(function (x) { out[x.key] = [x.name, x.tvgId || '', x.group || '']; });
+      return out;
+    });
+  }
+
+  function moveRefs() {
+    var ids = Store.map('chids'), miss = {}, any = false;
+    mapRefs(function (k) { if (k && !D.byKey[k]) { miss[k] = true; any = true; } return k; });
+    if (!any) { if (Object.keys(ids).length) Store.setMap('chids', {}); return; }
+    var old = {}, byName = {}, byId = {}, taken = {}, to = {}, left = {};
+    function norm(s) { return String(s || '').toLowerCase().trim(); }
+    function add(m, k, c) { if (k) (m[k] = m[k] || []).push(c); }
+    if (D.old) setKeys(liveOnly(D.old)).forEach(function (c) { old[c.key] = [c.name, c.tvgId || '', c.group || '']; });
+    D.live.forEach(function (c) { add(byName, norm(c.orig.name), c); add(byId, norm(c.tvgId), c); });
+    Object.keys(miss).forEach(function (k) {
+      var id = old[k] || ids[k], bk = k.indexOf('bk:') === 0;
+      if (!id) return;
+      left[k] = id;
+      if (!D.old && !bk) return;       // the same playlist as last time: nothing new to find
+      // an address that was in the playlist before belongs to another channel, whatever its name
+      function free(c) { return !taken[c.key] && (bk || !old[c.key]); }
+      function score(c) { return (id[1] && norm(c.tvgId) === norm(id[1]) ? 2 : 0) + (c.orig.group === id[2] ? 1 : 0); }
+      var l = (byName[norm(id[0])] || []).filter(free), hit = null;
+      l.forEach(function (c) { if (!hit || score(c) > score(hit)) hit = c; });
+      if (!hit && id[1]) { l = (byId[norm(id[1])] || []).filter(free); if (l.length === 1) hit = l[0]; }
+      if (!hit) return;
+      taken[hit.key] = true;
+      to[k] = hit.key;
+      delete left[k];
+    });
+    if (Object.keys(to).length) mapRefs(function (k) { return to[k] || k; });
+    Store.setMap('chids', left);
+  }
+
   /* ---- channel editor: names, groups, hidden, order, guide from another channel ---- */
   function applyEdits() {
     var ed = Store.map('chedit'), order = Store.list('chorder'), pos = {};
@@ -162,18 +245,18 @@
     load: function (force) {
       var pl = Store.active();
       D.pl = pl; D.xt = null; D.info = null; D.loaded = false;
-      D.live = []; D.byKey = {}; D.groups = []; D.base = []; D.all = [];
+      D.live = []; D.byKey = {}; D.groups = []; D.base = []; D.all = []; D.old = null;
       if (!pl) return Promise.resolve(false);
       var p = pl.type === 'xtream' ? loadXtream(pl, force) : loadM3U(pl, force);
       return p.then(function (r) {
-        var used = {};
-        D.live.forEach(function (c, i) {
-          if (used[c.key]) c.key = c.key + '#' + i; // same URL twice in a playlist
-          used[c.key] = true;
+        setKeys(D.live);
+        D.live.forEach(function (c) {
           c.orig = { name: c.name, group: c.group };
           D.byKey[c.key] = c;
         });
         D.base = D.live;
+        if (pl.type !== 'xtream') { try { moveRefs(); } catch (e) { console.warn(e); } }
+        D.old = null;
         applyEdits();
         D.loaded = true;
         Epg.reset(D.xt);
@@ -191,6 +274,7 @@
     applyEdits: applyEdits,
     /* patch: {name, group, hidden, epg} — empty values restore the playlist's own */
     setEdit: function (key, patch) { saveEdit(key, patch); applyEdits(); },
+    identities: identities,
     resetEdits: function () { Store.setMap('chedit', {}); Store.setList('chorder', []); applyEdits(); },
     hiddenChannels: function () { return D.all.filter(function (c) { return c.hidden; }); },
     /* move a channel one place up/down inside the list of group gid (a real group or __all) */
