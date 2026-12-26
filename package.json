@@ -14,7 +14,9 @@
     "build:croconet": "node tools/build-croconet.js",
     "dev:croconet": "node tools/croconet-dev.js",
     "build:ufaso": "node tools/build-ufaso.js",
-    "dev:ufaso": "node tools/ufaso-dev.js"
+    "dev:ufaso": "node tools/ufaso-dev.js",
+    "build:adjaranet": "node tools/build-adjaranet.js",
+    "dev:adjaranet": "node tools/adjaranet-dev.js"
   },
   "devDependencies": {
     "@fontsource/noto-sans": "^5.3.0",

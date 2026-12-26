@@ -1,0 +1,10 @@
+{
+  "id": "to.adjaranet.webos.service",
+  "description": "Adjaranet network helper",
+  "services": [
+    {
+      "name": "to.adjaranet.webos.service",
+      "description": "Reads the Adjaranet catalogue API for the app"
+    }
+  ]
+}

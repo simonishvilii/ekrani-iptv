@@ -1,0 +1,17 @@
+{
+  "id": "to.adjaranet.webos",
+  "version": "1.0.0",
+  "vendor": "Adjaranet",
+  "type": "web",
+  "main": "index.html",
+  "title": "Adjaranet",
+  "icon": "img/icon.png",
+  "largeIcon": "img/largeIcon.png",
+  "bgColor": "#0e1319",
+  "iconColor": "#1784c7",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": false,
+  "supportTouchMode": "full",
+  "requiredPermissions": ["time.query", "activity.operation", "application.launcher"]
+}
