@@ -1,6 +1,6 @@
 {
   "name": "com.croconet.crocotv.service",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Croconet network helper",
   "main": "index.js",
   "license": "UNLICENSED"

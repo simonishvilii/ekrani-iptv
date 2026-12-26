@@ -11,6 +11,7 @@
 
 var http = require('http');
 var https = require('https');
+var dns1 = require('./dns1');
 
 var CURVES = 'prime256v1:secp384r1:secp521r1';
 var SETTINGS = [
@@ -49,7 +50,12 @@ function get(o, onRes, onErr) {
   var order = [good[host] || 0], cur = null, stopped = false, over = false;
   SETTINGS.forEach(function (s, i) { if (i !== order[0]) order.push(i); });
 
-  function fail(e) { if (over) return; over = true; onErr(e); }
+  function fail(e) {
+    if (over) return;
+    over = true;
+    if (!stopped) dns1.forget(host);
+    onErr(e);
+  }
 
   (function attempt(n, firstErr, again) {
     var ended = false;
@@ -61,7 +67,7 @@ function get(o, onRes, onErr) {
       if (!stopped && secure && isTls(e) && n + 1 < order.length) return attempt(n + 1, firstErr || e);
       fail(isTls(e) && firstErr ? firstErr : e);
     }
-    var opts = { protocol: u.protocol, hostname: host, port: u.port, path: u.path, method: 'GET', headers: o.headers,
+    var opts = { protocol: u.protocol, hostname: host, port: u.port, path: u.path, method: 'GET', headers: o.headers, lookup: dns1.lookup,
       agent: secure ? agents[order[n]] : httpAgent };
     if (secure) Object.keys(SETTINGS[order[n]]).forEach(function (k) { opts[k] = SETTINGS[order[n]][k]; });
     try {

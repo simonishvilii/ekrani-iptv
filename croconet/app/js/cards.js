@@ -48,19 +48,19 @@ var Cards = (function () {
 
   function genre(g) {
     var e = U.el('div', 'gcard f',
-      (g.image ? '<img src="' + U.esc(g.image) + '" alt="">' : '') + '<div class="shade"></div><div class="gt">' + U.esc(g.name) + '</div>');
+      (g.image ? '<img src="' + U.esc(Api.img(g.image)) + '" alt="">' : '') + '<div class="shade"></div><div class="gt">' + U.esc(g.name) + '</div>');
     return act(e, function () { App.open('genre', g); });
   }
 
   function cast(c) {
     return U.el('div', 'pcard f',
-      '<div class="pimg">' + (c.photo ? '<img src="' + U.esc(c.photo) + '" alt="">' : '') + '</div>' +
+      '<div class="pimg">' + (c.photo ? '<img src="' + U.esc(Api.img(c.photo)) + '" alt="">' : '') + '</div>' +
       '<div class="pn">' + U.esc(c.name) + '</div><div class="pr">' + U.esc(c.role) + '</div>');
   }
 
   function episode(ep, onPlay, progress) {
     var e = U.el('div', 'ecard f',
-      '<div class="eimg"><img src="' + U.esc(ep.thumb) + '" alt="" onerror="this.style.visibility=\'hidden\'">' +
+      '<div class="eimg"><img src="' + U.esc(Api.img(ep.thumb)) + '" alt="" onerror="this.style.visibility=\'hidden\'">' +
       '<span class="enum">E' + ep.number + '</span>' +
       (ep.title && !/^(episode|ეპიზოდი)\s*\d+$/i.test(ep.title) ? '<div class="et">' + U.esc(ep.title) + '</div>' : '') +
       (progress ? '<div class="prog"><i style="width:' + Math.round(progress * 100) + '%"></i></div>' : '') + '</div>' +

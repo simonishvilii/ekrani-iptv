@@ -356,7 +356,7 @@ var Player = (function () {
       var r = o.r;
       var head = o.status === 404 || o.status === 403 ? 'ამ ვიდეოს ფაილი სერვერზე არ არის (' + o.status + ').' : text;
       var s = r ? 'სერვისი ' + Math.round(r.uptime / 60) + ' წთ · მოთხოვნა ' + r.requests + ' · შეცდომა ' + r.errors +
-        (r.last && r.last.length ? ' · ' + r.last[r.last.length - 1] : '') + ' · node ' + r.node + ' ssl ' + r.ssl : 'სერვისი არ პასუხობს';
+        (r.last && r.last.length ? ' · ' + r.last[r.last.length - 1] : '') + ' · node ' + r.node + ' ssl ' + r.ssl + ' dns ' + ((r.dns && r.dns.last) || '?') : 'სერვისი არ პასუხობს';
       msg(head + '\n' + 'ფლეერი ' + engine + (hlsNote ? ' (' + hlsNote + ')' : '') + ' · კოდი ' + code + ' · სია ' + (o.status || '?') + ' · ' + s);
     });
   }
@@ -422,10 +422,14 @@ var Player = (function () {
     mute.__action = function () { video.muted = !video.muted; mute.innerHTML = Icons(video.muted ? 'mute' : 'volume'); };
     Nav.focus(skip, { noScroll: true });
     busy(true);
-    video.src = ad.video_url;
-    try { video.load(); } catch (e) { /* ignore */ }
-    var p = video.play();
-    if (p && p.catch) p.catch(function () {});
+    var mine = adState;
+    Api.stream(ad.video_url).then(function (playUrl) {
+      if (mode !== 'ad' || adState !== mine) return;
+      video.src = playUrl;
+      try { video.load(); } catch (e) { /* ignore */ }
+      var p = video.play();
+      if (p && p.catch) p.catch(function () {});
+    });
     clearInterval(adTimer);
     adTimer = setInterval(adTick, 250);
     // an ad that never starts must not block the film
@@ -605,7 +609,7 @@ var Player = (function () {
       seasons[sIdx].episodes.forEach(function (ep) {
         var t = ep.title && !/^(episode|ეპიზოდი)\s*\d+$/i.test(ep.title) ? ' · ' + U.esc(ep.title) : '';
         var r = Cards.act(U.el('div', 'eprow f' + (ep === cur ? ' on' : ''),
-          '<img src="' + U.esc(ep.thumb) + '" alt="" onerror="this.style.visibility=\'hidden\'">' + 'ეპიზოდი ' + ep.number + t), function () {
+          '<img src="' + U.esc(Api.img(ep.thumb)) + '" alt="" onerror="this.style.visibility=\'hidden\'">' + 'ეპიზოდი ' + ep.number + t), function () {
           if (ep === cur) return closePanel();
           playEpisode(ep, 0);
         });

@@ -17,6 +17,7 @@ var zlib = require('zlib');
 var urlLib = require('url');
 var hlsproxy = require('./hlsproxy');
 var tlsreq = require('./tlsreq');
+var dns1 = require('./dns1');
 
 var service = new Service(pkgInfo.name);
 try { service.activityManager.idleTimeout = 60; } catch (e) { /* older webos-service */ }
@@ -128,7 +129,7 @@ service.register('ping', function (message) {
   var s = hlsproxy.stats;
   message.respond({
     returnValue: true, version: pkgInfo.version, port: hlsproxy.state.port,
-    node: process.version, ssl: process.versions.openssl,
+    node: process.version, ssl: process.versions.openssl, dns: dns1.used,
     uptime: Math.round(process.uptime()), requests: s.requests, active: s.active, retries: s.retries,
     errors: s.errors, last: s.last.slice(-4), mem: Math.round(process.memoryUsage().rss / 1048576)
   });

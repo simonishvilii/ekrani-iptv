@@ -16,7 +16,7 @@ var tlsreq = require('./tlsreq');
 var REFERER = 'https://croconet.cam/';
 var ORIGIN = 'https://croconet.cam';
 var UA = 'Mozilla/5.0 (Linux; Android 12) CrocoTV/1.46';
-var ALLOWED = /(^|\.)(croco\.cam|croconet\.cam)$/i;
+var ALLOWED = /(^|\.)(croco\.cam|croconet\.cam|tmdb\.org)$/i;   // the last one: photos of the cast
 
 /* the path the player asks for: keeps the real file name, so the extension says what it is */
 function proxied(abs) {
@@ -52,7 +52,8 @@ function note(text) {
  */
 function upstream(url, range, hops, cb) {
   var u = urlLib.parse(url);
-  var headers = { 'User-Agent': UA, 'Referer': REFERER, 'Origin': ORIGIN, 'Accept': '*/*' };
+  var headers = { 'User-Agent': UA, 'Accept': '*/*' };
+  if (!/tmdb\.org$/i.test(u.hostname || '')) { headers.Referer = REFERER; headers.Origin = ORIGIN; }
   if (range) headers.Range = range;
   var called = false;
   function once(err, res, finalUrl, r) {
@@ -111,6 +112,7 @@ function handle(req, res) {
 
   // a playlist is always fetched whole (players ask for "Range: bytes=0-"), so it can be rewritten
   var listUrl = /\.m3u8?$/i.test(tu.pathname || '');
+  var picture = /\.(webp|jpe?g|png|gif|svg)$/i.test(tu.pathname || '');
   var tries = 1;
   upReq = upstream(target, listUrl ? null : req.headers.range, 0, answer);
 
@@ -121,13 +123,13 @@ function handle(req, res) {
      * A network error, or the storage's "busy, try later" (503 when many requests come at once):
      * ask again with growing pauses (0.5, 1, 2, 4 s; or what Retry-After says) before the player sees it.
      */
-    if ((err || ures.statusCode >= 500 || ures.statusCode === 429) && tries < 5) {
+    if ((err || ures.statusCode >= 500 || ures.statusCode === 429) && tries < (picture ? 2 : 5)) {
       var wait = 500 * Math.pow(2, tries - 1);
       var ra = ures && +ures.headers['retry-after'];
       if (ra > 0 && ra <= 8) wait = ra * 1000;
       if (ures) ures.resume();
       stats.retries++;
-      note('retry ' + tries + ' ' + name + ': ' + (err ? tlsreq.why(err) : ures.statusCode));
+      if (!picture) note('retry ' + tries + ' ' + name + ': ' + (err ? tlsreq.why(err) : ures.statusCode));
       return setTimeout(function () {
         if (gone) return;
         tries++;
@@ -135,12 +137,12 @@ function handle(req, res) {
       }, wait);
     }
     if (err) {
-      note('fail ' + name + ': ' + tlsreq.why(err));
+      if (!picture) note('fail ' + name + ': ' + tlsreq.why(err));
       if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain' });
       res.end(String(err.message || err));
       return;
     }
-    if (ures.statusCode >= 400) note('http ' + ures.statusCode + ' ' + name);
+    if (ures.statusCode >= 400 && !picture) note('http ' + ures.statusCode + ' ' + name);
     // the body broke off half-way: close our side too, so the player notices and asks again
     ures.on('aborted', function () { if (gone) return; note('cut ' + name); res.destroy(); });
     ures.on('error', function (e) { if (gone) return; note('cut ' + name + ': ' + (e.code || e.message)); res.destroy(); });

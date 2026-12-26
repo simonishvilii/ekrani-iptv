@@ -1,7 +1,8 @@
 /*
  * Network + croconet.cam API (same endpoints as the Android app).
- * On the TV: a direct XHR first; a host that refuses it (no CORS headers) goes through the
- * on-TV Node service from then on. In a desktop browser (dev) the dev server's /proxy is used.
+ * On the TV everything goes through the on-TV Node service, which looks names up at 1.1.1.1, so the
+ * TV's own DNS setting does not matter: API answers over Luna, pictures and video through its local
+ * proxy. A direct request is the fallback. In a desktop browser (dev) the dev server does the same.
  */
 var Api = (function () {
   'use strict';
@@ -9,15 +10,13 @@ var Api = (function () {
   var BASE = 'https://croconet.cam/api/';
   var CDN = 'https://cdn.croconet.cam/';
   var TMDB = 'https://api.themoviedb.org/3/';
-  var TMDB_IMG = 'https://media.themoviedb.org/t/p/w235_and_h235_face';
+  var TMDB_IMG = 'https://image.tmdb.org/t/p/w235_and_h235_face';
   var SERVICE = 'luna://com.croconet.crocotv.service/';
 
   var DEV = /^https?:$/.test(location.protocol) && !window.PalmServiceBridge;
-  var viaService = {};   // host -> true once a direct request failed
+  var OURS = /^https?:\/\/([a-z0-9-]+\.)*(croco\.cam|croconet\.cam|themoviedb\.org|tmdb\.org)\//i;   // what the proxy serves
   var bridges = [];
   var cache = {};        // url -> { t, data } for short-lived API answers
-
-  function hostOf(url) { var m = /^https?:\/\/([^\/?#]+)/i.exec(url); return m ? m[1] : ''; }
 
   function luna(method, params) {
     return new Promise(function (resolve, reject) {
@@ -87,8 +86,8 @@ var Api = (function () {
     });
   }
   if (window.PalmServiceBridge) {
-    // start it early (the first play then needs no wait); the ping keeps the service from idling out
-    setTimeout(startProxy, 1500);
+    // start it at once (the first pictures need it); the ping keeps the service from idling out
+    setTimeout(startProxy, 0);
     setInterval(function () { if (proxyPort) checkProxy(); }, 30000);
   }
 
@@ -126,12 +125,22 @@ var Api = (function () {
   // GET a URL as text
   function get(url, headers) {
     if (DEV) return xhr('/proxy?url=' + encodeURIComponent(url) + (headers && headers.Authorization ? '&auth=' + encodeURIComponent(headers.Authorization) : ''));
-    var host = hostOf(url);
-    if (viaService[host] && window.PalmServiceBridge) return serviceGet(url, headers);
-    return xhr(url, headers).catch(function (e) {
-      if (e.status !== 0 || !window.PalmServiceBridge) throw e;
-      viaService[host] = true;
-      return serviceGet(url, headers);
+    if (!window.PalmServiceBridge) return xhr(url, headers);
+    // the service; a direct request too when that fails or takes long. The first answer counts.
+    return new Promise(function (resolve, reject) {
+      var over = false, open = 1, direct = false, error = null;
+      function end(fn, v) { if (over) return; over = true; clearTimeout(slow); clearTimeout(limit); fn(v); }
+      function ok(text) { end(resolve, text); }
+      function bad(e) { error = error || e; open--; goDirect(); if (!open) end(reject, error); }
+      function goDirect() {
+        if (direct || over) return;
+        direct = true;
+        open++;
+        xhr(url, headers).then(ok, bad);
+      }
+      var slow = setTimeout(goDirect, 5000);
+      var limit = setTimeout(function () { end(reject, error || new Error('timeout')); }, 45000);
+      serviceGet(url, headers).then(ok, function (e) { if (e.status) end(reject, e); else bad(e); });
     });
   }
 
@@ -146,15 +155,35 @@ var Api = (function () {
     });
   }
 
-  function img(path) {
+  /* the address of one of our files at the local proxy, '' when it does not run */
+  function local(url) {
+    if (!OURS.test(url) || !(DEV || proxyPort)) return '';
+    var name = url.split('?')[0].split('/').pop() || 'file';
+    return (DEV ? '' : 'http://127.0.0.1:' + proxyPort) + '/p/' + encodeURIComponent(name) + '?u=' + encodeURIComponent(url);
+  }
+  // a picture that failed gets one more try the other way: directly, or through the proxy
+  document.addEventListener('error', function (ev) {
+    var e = ev.target;
+    if (!e || e.tagName !== 'IMG' || e.__again) return;
+    var src = e.getAttribute('src') || '', m = /^http:\/\/127\.0\.0\.1:\d+\/p\/[^?]*\?u=(.+)$/.exec(src);
+    if (!m && (DEV || !OURS.test(src))) return;
+    e.__again = true;
+    if (m) { e.src = decodeURIComponent(m[1]); return; }
+    startProxy().then(function (port) { if (port) e.src = local(src); });
+  }, true);
+  document.addEventListener('load', function (ev) {
+    if (ev.target && ev.target.__again) ev.target.style.visibility = '';   // the first failure had hidden it
+  }, true);
+
+  function raw(path) {
     if (!path) return '';
     if (/^https?:/i.test(path)) return path;
     return CDN + String(path).replace(/^\/+/, '');
   }
+  function img(path) { var u = raw(path); return local(u) || u; }
   // "uploads/1/abc.webp" -> "uploads/1/abc_card.webp"
   function sized(path, suffix) {
-    var u = img(path);
-    return u ? u.replace(/\.(webp|jpe?g|png)$/i, suffix + '.$1') : '';
+    return img(raw(path).replace(/\.(webp|jpe?g|png)$/i, suffix + '.$1'));
   }
 
   function enc(v) { return encodeURIComponent(JSON.stringify(v)); }
@@ -230,10 +259,8 @@ var Api = (function () {
      * TV player cannot send, so streams go through the service's local proxy (dev: the dev server).
      */
     stream: function (url) {
-      if (!/^https?:\/\/([a-z0-9-]+\.)*(croco\.cam|croconet\.cam)\//i.test(url)) return Promise.resolve(url);
-      var tail = '/p/' + encodeURIComponent((url.split('?')[0].split('/').pop()) || 'file') + '?u=' + encodeURIComponent(url);
-      if (DEV) return Promise.resolve(tail);
-      return startProxy().then(function (port) { return port ? 'http://127.0.0.1:' + port + tail : url; });
+      if (DEV || !OURS.test(url)) return Promise.resolve(local(url) || url);
+      return startProxy().then(function () { return local(url) || url; });
     },
     /*
      * Which player suits a stream: 'hls' (hls.js) for fragmented MP4 playlists (.m4s segments, HLS
