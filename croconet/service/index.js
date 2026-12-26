@@ -13,11 +13,10 @@
 
 var pkgInfo = require('./package.json');
 var Service = require('webos-service');
-var http = require('http');
-var https = require('https');
 var zlib = require('zlib');
 var urlLib = require('url');
 var hlsproxy = require('./hlsproxy');
+var tlsreq = require('./tlsreq');
 
 var service = new Service(pkgInfo.name);
 try { service.activityManager.idleTimeout = 60; } catch (e) { /* older webos-service */ }
@@ -36,21 +35,18 @@ function cleanup() {
 function request(url, headers, hops, cb) {
   var u;
   try { u = urlLib.parse(url); } catch (e) { return cb(e); }
-  var lib = u.protocol === 'http:' ? http : https;
   var h = { 'User-Agent': UA, 'Accept': 'application/json, text/html;q=0.1, */*;q=0.05', 'Accept-Encoding': 'gzip, deflate' };
   Object.keys(headers || {}).forEach(function (k) { h[k] = headers[k]; });
-  var req = lib.request({
-    protocol: u.protocol, hostname: u.hostname, port: u.port, path: u.path, method: 'GET', headers: h
-  }, function (res) {
+  var timer = setTimeout(function () { req.abort(); }, 30000);
+  var req = tlsreq.get({ url: u, headers: h }, function (res, r) {
+    clearTimeout(timer);
+    r.setTimeout(30000, function () { r.abort(); });
     if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && hops < 5) {
       res.resume();
       return request(urlLib.resolve(url, res.headers.location), headers, hops + 1, cb);
     }
     cb(null, res);
-  });
-  req.setTimeout(30000, function () { req.abort(); });
-  req.on('error', cb);
-  req.end();
+  }, function (e) { clearTimeout(timer); cb(e); });
 }
 
 function download(url, headers, cb) {
@@ -132,6 +128,7 @@ service.register('ping', function (message) {
   var s = hlsproxy.stats;
   message.respond({
     returnValue: true, version: pkgInfo.version, port: hlsproxy.state.port,
+    node: process.version, ssl: process.versions.openssl,
     uptime: Math.round(process.uptime()), requests: s.requests, active: s.active, retries: s.retries,
     errors: s.errors, last: s.last.slice(-4), mem: Math.round(process.memoryUsage().rss / 1048576)
   });

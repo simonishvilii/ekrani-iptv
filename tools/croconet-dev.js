@@ -5,10 +5,10 @@
  */
 'use strict';
 var http = require('http');
-var https = require('https');
 var fs = require('fs');
 var path = require('path');
 var urlLib = require('url');
+var tlsreq = require('../croconet/service/tlsreq');
 var hlsproxy = require('../croconet/service/hlsproxy');   // /p/... : streams with the croconet Referer
 
 var PORT = +process.argv[2] || 8921;
@@ -21,14 +21,14 @@ function proxy(target, auth, res, hops) {
   var u = urlLib.parse(target);
   var headers = { 'User-Agent': 'CrocoTV/1.0', 'Accept': 'application/json, text/html;q=0.1, */*;q=0.05' };
   if (auth) headers.Authorization = auth;
-  https.get({ hostname: u.hostname, path: u.path, headers: headers }, function (r) {
+  tlsreq.get({ url: u, headers: headers }, function (r) {
     if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && hops < 4) {
       r.resume();
       return proxy(urlLib.resolve(target, r.headers.location), auth, res, hops + 1);
     }
     res.writeHead(r.statusCode, { 'Content-Type': r.headers['content-type'] || 'text/plain', 'Cache-Control': 'no-store' });
     r.pipe(res);
-  }).on('error', function (e) { res.writeHead(502); res.end(String(e.message)); });
+  }, function (e) { res.writeHead(502); res.end(String(e.message)); });
 }
 
 http.createServer(function (req, res) {

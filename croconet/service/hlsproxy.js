@@ -10,18 +10,13 @@
 'use strict';
 
 var http = require('http');
-var https = require('https');
 var urlLib = require('url');
+var tlsreq = require('./tlsreq');
 
 var REFERER = 'https://croconet.cam/';
 var ORIGIN = 'https://croconet.cam';
 var UA = 'Mozilla/5.0 (Linux; Android 12) CrocoTV/1.46';
 var ALLOWED = /(^|\.)(croco\.cam|croconet\.cam)$/i;
-
-var agents = {
-  'http:': new http.Agent({ keepAlive: true, maxSockets: 24 }),
-  'https:': new https.Agent({ keepAlive: true, maxSockets: 24 })
-};
 
 /* the path the player asks for: keeps the real file name, so the extension says what it is */
 function proxied(abs) {
@@ -57,7 +52,6 @@ function note(text) {
  */
 function upstream(url, range, hops, cb) {
   var u = urlLib.parse(url);
-  var lib = u.protocol === 'http:' ? http : https;
   var headers = { 'User-Agent': UA, 'Referer': REFERER, 'Origin': ORIGIN, 'Accept': '*/*' };
   if (range) headers.Range = range;
   var called = false;
@@ -67,10 +61,7 @@ function upstream(url, range, hops, cb) {
     clearTimeout(timer);
     cb(err, res, finalUrl, r);
   }
-  var req = lib.request({
-    protocol: u.protocol, hostname: u.hostname, port: u.port, path: u.path, method: 'GET',
-    headers: headers, agent: agents[u.protocol]
-  }, function (res) {
+  var req = tlsreq.get({ url: u, headers: headers }, function (res, r) {
     var loc = res.headers.location;
     if (res.statusCode >= 300 && res.statusCode < 400 && loc && hops < 5) {
       res.resume();
@@ -81,12 +72,10 @@ function upstream(url, range, hops, cb) {
       return upstream(next, range, hops + 1, cb);
     }
     // a connection with no data at all for this long is dead
-    req.setTimeout(180000, function () { req.abort(); });
-    once(null, res, url, req);
-  });
+    r.setTimeout(180000, function () { r.abort(); });
+    once(null, res, url, r);
+  }, function (e) { once(e); });
   var timer = setTimeout(function () { req.abort(); once(new Error('timeout')); }, 20000);
-  req.on('error', function (e) { once(e); });
-  req.end();
   return req;
 }
 
@@ -127,7 +116,7 @@ function handle(req, res) {
 
   function answer(err, ures, finalUrl, r) {
     if (r) upReq = r;
-    if (gone) { if (ures) ures.resume(); return; }
+    if (gone) { if (r) r.abort(); return; }
     /*
      * A network error, or the storage's "busy, try later" (503 when many requests come at once):
      * ask again with growing pauses (0.5, 1, 2, 4 s; or what Retry-After says) before the player sees it.
@@ -138,7 +127,7 @@ function handle(req, res) {
       if (ra > 0 && ra <= 8) wait = ra * 1000;
       if (ures) ures.resume();
       stats.retries++;
-      note('retry ' + tries + ' ' + name + ': ' + (err ? (err.code || err.message) : ures.statusCode));
+      note('retry ' + tries + ' ' + name + ': ' + (err ? tlsreq.why(err) : ures.statusCode));
       return setTimeout(function () {
         if (gone) return;
         tries++;
@@ -146,7 +135,7 @@ function handle(req, res) {
       }, wait);
     }
     if (err) {
-      note('fail ' + name + ': ' + (err.code || err.message));
+      note('fail ' + name + ': ' + tlsreq.why(err));
       if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain' });
       res.end(String(err.message || err));
       return;

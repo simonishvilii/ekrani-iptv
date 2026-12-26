@@ -209,7 +209,7 @@ var Player = (function () {
       id: m.id, name: m.name, name_eng: m.name_eng, thumbnail_url: m.thumbnail_url, poster_url: m.poster_url,
       type: m.type, imdb: m.imdb, year: m.year, season_count: m.season_count, episode_count: m.episode_count,
       season: item.ep ? item.ep.season : 0, episode: item.ep ? item.ep.number : 0, episodeIndex: item.ep ? item.ep.index : 0,
-      pos: finished ? 0 : Math.floor(pos), dur: Math.floor(d), lang: item.langs[item.lang] ? item.langs[item.lang].code : ''
+      pos: finished ? 0 : Math.floor(pos), dur: Math.floor(d), lang: item.wanted || (item.langs[item.lang] ? item.langs[item.lang].code : '')
     });
   }
 
@@ -331,8 +331,13 @@ var Player = (function () {
       var qs = item.langs[i].qualities;
       for (var j = 0; j < qs.length; j++) {
         if (!triedSources[qs[j].url]) {
+          if (i !== item.lang) {
+            App.toast(item.langs[item.lang].name + ' ვერ ჩაიტვირთა, ვრთავ: ' + item.langs[i].name);
+            // the watch history keeps the language the user asked for
+            if (!item.wanted) item.wanted = item.langs[item.lang].code;
+            variants = null;
+          } else App.toast('სხვა წყაროდან ვცდილობ…');
           item.lang = i; item.quality = null;
-          App.toast('სხვა წყაროდან ვცდილობ…');
           return load(qs[j].url, pos);
         }
       }
@@ -351,7 +356,7 @@ var Player = (function () {
       var r = o.r;
       var head = o.status === 404 || o.status === 403 ? 'ამ ვიდეოს ფაილი სერვერზე არ არის (' + o.status + ').' : text;
       var s = r ? 'სერვისი ' + Math.round(r.uptime / 60) + ' წთ · მოთხოვნა ' + r.requests + ' · შეცდომა ' + r.errors +
-        (r.last && r.last.length ? ' · ' + r.last[r.last.length - 1] : '') : 'სერვისი არ პასუხობს';
+        (r.last && r.last.length ? ' · ' + r.last[r.last.length - 1] : '') + ' · node ' + r.node + ' ssl ' + r.ssl : 'სერვისი არ პასუხობს';
       msg(head + '\n' + 'ფლეერი ' + engine + (hlsNote ? ' (' + hlsNote + ')' : '') + ' · კოდი ' + code + ' · სია ' + (o.status || '?') + ' · ' + s);
     });
   }
@@ -534,7 +539,7 @@ var Player = (function () {
       optGroup(p, 'ხმა', item.langs.map(function (l, i) { return { label: l.name, on: i === item.lang, i: i }; }), function (o) {
         if (o.i === item.lang) return closePanel();
         var pos = video.currentTime;
-        item.lang = o.i; item.quality = null; variants = null;
+        item.lang = o.i; item.quality = null; item.wanted = ''; variants = null;
         Media.pref('lang', item.langs[o.i].code);
         closePanel();
         load(currentUrl(), pos);
