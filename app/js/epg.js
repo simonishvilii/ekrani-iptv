@@ -26,7 +26,7 @@
   var last = null;       // the active playlist's XMLTV sources, for the background refresh { plId, urls, channels, at }
   var apiAt = 0;         // when the Xtream per-channel guide was last cleared
   var MAX_HELD = 300;
-  var wantFresh = false;   // the TV was switched on and the old guide is not replaced yet
+  var DAY = 24 * 3600000;   // the guide (tens of MB) is downloaded once a day
   var RETRY = 15 * 60000;   // a failed or out-of-date guide is tried again at most this often
   var BATCH = 256 * 1024;
 
@@ -331,16 +331,14 @@
       emit();
     },
 
-    /* load XMLTV sources; cached per channel in IndexedDB and refreshed in the background */
-    /* wake: the app was just started or came back to the screen (the TV was switched on) */
-    loadXmltv: function (plId, urls, channels, force, quiet, wake) {
+    /* load XMLTV sources; cached per channel in IndexedDB and refreshed in the background once a day */
+    loadXmltv: function (plId, urls, channels, force, quiet) {
       var seq = ++loadSeq;
       last = { plId: plId, urls: urls, channels: channels, at: Date.now() };
       var metaKey = 'epg:' + plId;
       // [{url, shift(hours)}] or plain urls; earlier sources win for a channel
       urls = urls.map(function (u) { return typeof u === 'string' ? { url: u, shift: 0 } : u; });
       var sig = urls.map(function (u) { return u.url + (u.shift ? '@' + u.shift : ''); }).join('|');
-      var maxAge = Math.max(6, Store.get('updateHours') || 12) * 3600000;
       return Cache.get(metaKey).then(function (meta) {
         if (seq !== loadSeq) return false;
         var usable = !!(meta && meta.v === 2 && meta.urls === sig && meta.gen);
@@ -352,15 +350,12 @@
           if (meta.gen) Cache.removePrefix(genPrefix(plId, meta.gen));
         }
         var age = usable ? Date.now() - meta.time : 0;
-        // the guide also runs out when the app stays open for days (a TV is rarely restarted):
-        // with less than 12 h of programmes left for most channels it is downloaded again (at most every 3 h)
-        var runningOut = usable && age > 3 * 3600000 && !(meta.cover && meta.cover * 1000 - Date.now() > 12 * 3600000);
-        // the TV was switched on: a guide from last night or older is downloaded again (in the background,
-        // the old one stays on screen until the new one is ready)
-        // (a failed try — no network yet — is repeated by the background check until it works)
-        if (wake) wantFresh = age > 6 * 3600000;
-        var wakeOld = usable && wantFresh && age > 6 * 3600000;
-        if (usable && !force && age < maxAge && !runningOut && !wakeOld) return true;
+        // once a day, however often the TV is switched on; the old guide stays on screen until the new one is
+        // ready, and a failed try (no network yet) is repeated by the background check until it works.
+        // The one exception: the programmes have already ended on many channels (the source had less than a day),
+        // then after 12 h — unless that download brought nothing for them either
+        var ranOut = age > DAY / 2 && meta.cover * 1000 < Date.now() && meta.cover * 1000 > meta.time;
+        if (usable && !force && age < DAY && !ranOut) return true;
 
         var gen = Date.now().toString(36);
         var ctx = {
@@ -395,7 +390,6 @@
             }
             return usable;
           }
-          wantFresh = false;
           var time = Date.now();
           return Cache.set(metaKey, { v: 2, time: time, urls: sig, gen: gen, n: ctx.sink.count, end: ctx.sink.end, cover: ctx.sink.cover() }).then(function () {
             if (seq !== loadSeq) return false;
@@ -427,7 +421,7 @@
       // switched on / network back (Wi-Fi is slow after power-on): checked at once
       if (!last || status.state === 'loading' || now - last.at < (wake ? 30000 : RETRY)) return;
       var l = last;
-      Epg.loadXmltv(l.plId, l.urls, l.channels, false, true, wake)['catch'](function (e) { console.warn(e); });
+      Epg.loadXmltv(l.plId, l.urls, l.channels, false, true)['catch'](function (e) { console.warn(e); });
     },
 
     /* make sure the channel's programmes are in memory (XMLTV cache or Xtream API) */
