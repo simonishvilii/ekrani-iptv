@@ -150,7 +150,7 @@
 (function () {
   'use strict';
 
-  var SITE = '';                       // e.g. 'https://ontv.example' (no slash at the end)
+  var SITE = 'https://ontv.ge';        // no slash at the end; empty = no accounts
   var KEY = 'ekrani.account';
   var EVERY = 5 * 60000;               // how often the site is asked while the app is open
   var GRACE = 3 * 86400000;            // the site cannot be reached: watching goes on this long, never past `until`
