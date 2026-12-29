@@ -168,6 +168,9 @@
     rewind: '<svg viewBox="0 0 24 24"><path d="M11 6l-7 6 7 6zM20 6l-7 6 7 6z"/></svg>'
   };
 
+  // the OnTV mark (outlines from tools/make-brand.py)
+  var MARK = '<svg viewBox="0 0 252 192"><path class="scr" d="M34 0H218A34 34 0 0 1 252 34V130A34 34 0 0 1 218 164H34A34 34 0 0 1 0 130V34A34 34 0 0 1 34 0ZM91 178H161A7 7 0 0 1 161 192H91A7 7 0 0 1 91 178Z"/><path class="let" d="M86 30A52 52 0 1 1 86 134A52 52 0 1 1 86 30ZM86 51A31 31 0 1 0 86 113A31 31 0 1 0 86 51ZM154 62H187C207 62 218 73 218 93V132H198V95C198 85 194 81 185 81H174V132H154Z"/></svg>';
+
   function icon(name, cls) {
     return '<span class="ico ' + (cls || '') + '">' + (ICONS[name] || '') + '</span>';
   }
@@ -183,7 +186,7 @@
   window.U = {
     KEY: KEY, el: el, esc: esc, pad: pad, hhmm: hhmm, fmtDuration: fmtDuration,
     dayLabel: dayLabel, dayKey: dayKey, dateTime: dateTime, setTzOffset: setTzOffset, fmtOffset: fmtOffset, clamp: clamp, b64: b64, normName: normName, sleep: sleep,
-    Queue: Queue, toast: toast, debounce: debounce, icon: icon, imgTag: imgTag,
+    Queue: Queue, toast: toast, debounce: debounce, icon: icon, MARK: MARK, imgTag: imgTag,
     isWebOS: !!(window.PalmSystem || window.PalmServiceBridge || /Web0S|webOS/i.test(navigator.userAgent))
   };
 })();

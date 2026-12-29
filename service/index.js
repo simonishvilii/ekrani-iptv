@@ -468,11 +468,11 @@ function lanPage(t, note, ok, mode) {
   }
   return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<title>' + esc(t.title) + '</title><style>' +
-    'body{font:16px/1.4 system-ui,sans-serif;margin:0;background:#0d1117;color:#e6edf3}main{max-width:520px;margin:0 auto;padding:20px 16px}' +
-    'h1{font-size:20px;margin:0 0 16px}label{display:block;margin:0 0 14px;font-size:14px;color:#9aa7b4}' +
-    'input,select{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:12px;font-size:16px;border-radius:8px;border:1px solid #30363d;background:#161b22;color:#e6edf3}' +
-    'button{width:100%;padding:14px;font-size:17px;font-weight:600;border:0;border-radius:8px;background:#2f7cf6;color:#fff}' +
-    '.note{padding:12px;border-radius:8px;margin:0 0 16px;background:' + (ok ? '#123d1f' : '#4a1515') + '}.hint{font-size:12px;color:#7d8590;margin-top:4px}' +
+    'body{font:16px/1.4 system-ui,sans-serif;margin:0;background:#0a1628;color:#f2f6fc}main{max-width:520px;margin:0 auto;padding:20px 16px}' +
+    'h1{font-size:20px;margin:0 0 16px}label{display:block;margin:0 0 14px;font-size:14px;color:#93a5c2}' +
+    'input,select{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:12px;font-size:16px;border-radius:8px;border:1px solid #24395c;background:#0f1c33;color:#f2f6fc}' +
+    'button{width:100%;padding:14px;font-size:17px;font-weight:600;border:0;border-radius:8px;background:#1a6dff;color:#ffffff}' +
+    '.note{padding:12px;border-radius:8px;margin:0 0 16px;background:' + (ok ? '#123d1f' : '#4a1515') + '}.hint{font-size:12px;color:#93a5c2;margin-top:4px}' +
     '</style></head><body><main><h1>' + esc(t.title) + '</h1>' + (note ? '<div class="note">' + esc(note) + '</div>' : '') +
     (mode === 'yt' ? ytForm(t, f) : '<form method="post" action="/send">' +
     '<label>' + esc(t.type) + '<select name="type" id="type"><option value="m3u">' + esc(t.m3u) + '</option><option value="xtream">' + esc(t.xtream) + '</option></select></label>' +
@@ -491,7 +491,7 @@ function ytForm(t, f) {
   return '<form method="post" action="/send"><input type="hidden" name="type" value="yt">' +
     f('key', t.ytKey, 'text', 'AIza…') +
     '<label>' + esc(t.ytChannels) + '<textarea name="channels" rows="6" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="@channel&#10;https://www.youtube.com/@channel" ' +
-    'style="display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:12px;font-size:16px;border-radius:8px;border:1px solid #30363d;background:#161b22;color:#e6edf3"></textarea></label>' +
+    'style="display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:12px;font-size:16px;border-radius:8px;border:1px solid #24395c;background:#0f1c33;color:#f2f6fc"></textarea></label>' +
     f('code', t.codeHint, 'tel', '0000') +
     '<button type="submit">' + esc(t.send) + '</button></form></main>';
 }

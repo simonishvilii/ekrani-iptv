@@ -3,7 +3,7 @@
   'use strict';
   var K = U.KEY;
 
-  var VERSION = '1.3.37';
+  var VERSION = '1.3.38';
 
   var NAV = [
     { id: 'live', icon: 'live', screen: function () { return Live; } },
@@ -13,6 +13,9 @@
     { id: 'settings', icon: 'settings', screen: function () { return Settings; } }
   ];
 
+  // "TV", the rest of the logo after U.MARK (outlines from tools/make-brand.py)
+  var WORD = '<svg viewBox="276 0 172 192"><path d="M276 32H352V52H324V132H304V52H276ZM360 32H382L404 102L426 32H448L415 132H393Z"/></svg>';
+
   var sidebar, navIdx = 0, inSidebar = false, curScreen = null;
   var sessionUnlocked = {};
   var okTimer = null, okLong = false, okDown = false;
@@ -20,7 +23,7 @@
 
   function buildSidebar() {
     sidebar = document.getElementById('sidebar');
-    var h = '<div class="brand"><span class="brand-mark">' + U.icon('tv') + '</span><span class="brand-name">OnTV</span></div><div class="nav">';
+    var h = '<div class="brand"><span class="brand-mark">' + U.MARK + '</span><span class="brand-name">' + WORD + '</span></div><div class="nav">';
     NAV.forEach(function (n, i) {
       h += '<div class="nav-item" data-i="' + i + '">' + U.icon(n.icon) + '<span>' + U.esc(I18n.t(n.id)) + '</span></div>';
     });

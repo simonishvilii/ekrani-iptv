@@ -49,7 +49,7 @@
       '<div class="col col-groups"><div class="col-title">' + I18n.t('groups') + '</div><div class="list groups"></div></div>' +
       '<div class="col col-channels"><div class="col-title"><span class="ct-name"></span><span class="ct-count"></span></div><div class="list channels"></div></div>' +
       '<div class="col col-detail">' +
-      '  <div class="preview-box"><div class="preview-ph">' + U.icon('tv') + '</div></div>' +
+      '  <div class="preview-box"><div class="preview-ph">' + U.MARK + '</div></div>' +
       '  <div class="d-info"></div>' +
       '  <div class="col-title small p-title-row"></div>' +
       '  <div class="list progs"></div>' +

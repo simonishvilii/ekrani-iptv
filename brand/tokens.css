@@ -1,0 +1,12 @@
+/* OnTV brand colours for the website. Usage: brand/README.md */
+:root {
+  --ontv-blue: #1a6dff;
+  --ontv-blue-light: #6fa8ff;
+  --ontv-night: #0a1628;
+  --ontv-panel: #13233d;
+  --ontv-line: #24395c;
+  --ontv-white: #f2f6fc;
+  --ontv-muted: #93a5c2;
+  --ontv-live: #e5484d;
+  --ontv-font: 'Noto Sans Georgian', 'Noto Sans', system-ui, sans-serif;
+}
