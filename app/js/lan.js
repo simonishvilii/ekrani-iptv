@@ -5,12 +5,10 @@
 
   var poll = null, dlg = null;
 
+  /* the texts of the phone page; it only has the YouTube form ('yt'): playlists are not typed in, they come from the account */
   function texts() {
     return {
-      title: I18n.t('lan_page_title'), type: I18n.t('pl_type'), m3u: I18n.t('m3u_url'), xtream: I18n.t('xtream'),
-      name: I18n.t('pl_name'), url: I18n.t('pl_url'), server: I18n.t('pl_server'), user: I18n.t('pl_user'), pass: I18n.t('pl_pass'),
-      epg: I18n.t('pl_epg'), epgHint: I18n.t('epg_sources_hint'), codeHint: I18n.t('lan_code_hint'), send: I18n.t('lan_send'),
-      sent: I18n.t('lan_sent'), badCode: I18n.t('lan_bad_code'),
+      codeHint: I18n.t('lan_code_hint'), send: I18n.t('lan_send'), sent: I18n.t('lan_sent'), badCode: I18n.t('lan_bad_code'),
       ytTitle: I18n.t('lan_yt_title'), ytKey: I18n.t('lan_yt_key'), ytChannels: I18n.t('lan_yt_channels')
     };
   }
@@ -47,15 +45,14 @@
 
   /*
    * Shows the QR dialog and waits for the phone.
-   * opts: { title, intro (html above the QR), buttons: [{v,l,primary}], mode: 'yt' for the YouTube key/channels form }.
-   * Resolves with { item } when the phone sent a playlist, with a button's v when one was pressed,
-   * null on Back, or 'fail' when the page could not be started (no network / not on the TV).
+   * opts: { title, intro (html above the QR), texts, toast }.
+   * Resolves with { item: { key, channels } } when the phone sent the form, 'close' or null when it was closed, or 'fail' when the page could not be started (no network / not on the TV).
    */
   function session(opts) {
     opts = opts || {};
     if (!available()) return Promise.resolve('fail');
     var code = String(1000 + Math.floor(Math.random() * 9000));
-    var start = { code: code, texts: Object.assign(texts(), opts.texts), mode: opts.mode || 'playlist' };
+    var start = { code: code, texts: Object.assign(texts(), opts.texts), mode: 'yt' };
     return Promise.all([Net.luna('lanStart', start), loadQr()]).then(function (res) {
       var r = res[0];
       if (!r.ip) throw new Error('no network');
@@ -65,17 +62,16 @@
       return new Promise(function (resolve) {
         var done = false;
         function finish(v) { if (done) return; done = true; dlg = null; stop(); resolve(v); }
-        Modal.buttons(opts.title || I18n.t('lan_setup'), html, opts.buttons || [{ v: 'close', l: I18n.t('close'), primary: true }]).then(finish);
+        Modal.buttons(opts.title, html, [{ v: 'close', l: I18n.t('close'), primary: true }]).then(finish);
         dlg = Modal.top();
         clearInterval(poll);
         poll = setInterval(function () {
           Net.luna('lanPoll', {}).then(function (res) {
             var it = res.items && res.items[0];
-            if (!it || done) return;
+            if (!it || it.type !== 'yt' || done) return;
             if (dlg) { dlg.close(); dlg = null; }
             U.toast(I18n.t(opts.toast || 'lan_received'));
-            finish({ item: it.type === 'yt' ? { type: 'yt', key: it.key, channels: it.channels }
-              : { type: it.type, name: it.name, url: it.url, server: it.server, user: it.user, pass: it.pass, epg: it.epg } });
+            finish({ item: { key: it.key, channels: it.channels } });
           })['catch'](function () { /* service restarted: ask again next tick */ Net.luna('lanStart', start)['catch'](function () {}); });
         }, 2000);
       });
@@ -91,7 +87,7 @@
     return Store.exportData(Data.identities).then(function (r) {
       if (!r.text) return Modal.alert(I18n.t('bak_save'), U.esc(I18n.t('bak_too_big')));
       return session({
-        mode: 'yt', title: I18n.t('bak_save'), toast: 'bak_saved',
+        title: I18n.t('bak_save'), toast: 'bak_saved',
         intro: '<div class="lan-intro">' + U.esc(I18n.t('bak_save_intro') + (r.noOrder ? ' ' + I18n.t('bak_no_order') : '')) + '</div>',
         texts: { ytTitle: 'OnTV — ' + I18n.t('bak_save'), ytKey: I18n.t('bak_empty'), ytChannels: I18n.t('bak_empty'), send: I18n.t('bak_get'),
           sent: I18n.t('bak_copy') + ' ' + r.text.replace(/(.{32})/g, '$1 ') }
@@ -101,13 +97,13 @@
 
   function restore() {
     return session({
-      mode: 'yt', title: I18n.t('bak_restore'), intro: '<div class="lan-intro">' + U.esc(I18n.t('bak_restore_intro')) + '</div>',
+      title: I18n.t('bak_restore'), intro: '<div class="lan-intro">' + U.esc(I18n.t('bak_restore_intro')) + '</div>',
       texts: { ytTitle: 'OnTV — ' + I18n.t('bak_restore'), ytKey: I18n.t('bak_empty'), ytChannels: I18n.t('bak_paste') }
     }).then(function (r) {
       if (!r || !r.item) return;
       var d = Store.readBackup(r.item.channels);
       if (!d) return Modal.alert(I18n.t('bak_restore'), U.esc(I18n.t('bak_bad')));
-      return Modal.confirm(I18n.t('bak_replace') + '\n' + d.pl.map(function (o) { return o.p.name || 'M3U'; }).join(', ')).then(function (y) {
+      return Modal.confirm(I18n.t('bak_replace')).then(function (y) {
         if (!y) return;
         Player.stop();
         Store.importData(d);
@@ -117,14 +113,13 @@
     });
   }
 
-  /* the backup holds the playlist password and the PIN: with a PIN set, it is asked first */
+  /* the backup holds the PIN: with a PIN set, it is asked first */
   function guarded(f) {
     if (!available()) { U.toast(I18n.t('lan_tv_only')); return Promise.resolve(); }
     return (Store.get('pin') ? App.askPin() : Promise.resolve(true)).then(function (ok) { return ok ? f() : null; });
   }
 
   var Lan = {
-    restore: function () { return guarded(restore); },
     backup: function () {
       return Modal.menu(I18n.t('bak_title'), [
         { label: I18n.t('bak_save'), icon: 'archive', value: 'save' }, { label: I18n.t('bak_restore'), icon: 'rewind', value: 'restore' }
@@ -132,11 +127,6 @@
     },
     available: available,
     session: session,
-    /* from Settings: on success open the normal playlist form, prefilled, to check it on the TV before saving */
-    open: function () {
-      if (!available()) { U.toast(I18n.t('lan_tv_only')); return; }
-      session().then(function (r) { if (r && r.item) App.editPlaylist(r.item); });
-    },
     stop: stop
   };
 
@@ -306,7 +296,7 @@
           if (v === 'again') { busy = Modal.busy(I18n.t('loading')); step().then(draw); return; }
           over();
           if (v === 'out') { signOut(); return; }
-          // Back: Settings also has "add a playlist"
+          // Back: Settings has the account, to come here again
           if (!Store.active()) App.show('settings');
           else if (!Data.state.loaded || !Data.state.pl || Data.state.pl.id !== Store.active().id) App.reload(false);
         });

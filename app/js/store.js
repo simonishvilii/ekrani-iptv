@@ -306,7 +306,7 @@
     Object.keys(DEFAULTS).forEach(function (k) { if (settings[k] !== DEFAULTS[k]) d.set[k] = settings[k]; });
     return playlists.filter(function (p) { return p.id !== Store.LOCAL_ID && p.id !== Store.ACC_ID; }).reduce(function (chain, p) {
       return chain.then(function () { return p.type === 'xtream' ? {} : ids(p); }).then(function (known) {
-        var o = { p: p }, bk = {}, list = [];
+        var o = { p: { id: p.id, type: p.type } }, bk = {}, list = [];
         var missing = load('chids_' + p.id, {});
         function key(k) {
           var id = known[k] || missing[k];
@@ -356,9 +356,10 @@
     return d;
   };
 
-  /* replaces the playlists and settings with those of the backup; the app has to be restarted afterwards */
+  /* replaces the settings, and what belongs to a playlist (favourites …), with those of the backup; the app has to be
+     restarted afterwards. Playlists themselves are never taken from it: one that is not on this TV is left out. */
   Store.importData = function (d) {
-    playlists.map(function (p) { return p.id; }).forEach(function (id) { if (id !== Store.LOCAL_ID && id !== Store.ACC_ID) Store.deletePlaylist(id); });
+    var act = activeId;
     var set = { m133: true, m135: true, m1320: true };
     if (settings.localPlGone) set.localPlGone = true;
     Object.keys(DEFAULTS).forEach(function (k) {
@@ -368,8 +369,9 @@
     settings = Object.assign({}, DEFAULTS, set);
     save('settings', settings);
     d.pl.forEach(function (o) {
-      var p = { id: o.p.id, type: o.p.type };
-      ['name', 'url', 'server', 'user', 'pass', 'epg'].forEach(function (k) { if (o.p[k] != null) p[k] = String(o.p[k]); });
+      var p = Store.playlist(o.p.id);
+      if (!p) return;
+      Store.deletePlaylist(p.id);   // its old favourites etc. go
       Store.savePlaylist(p);
       BK_LISTS.concat('chorder').forEach(function (n) {
         if (Array.isArray(o[n])) save(n + '_' + p.id, o[n].filter(function (x) { return typeof x === 'string'; }));
@@ -380,7 +382,7 @@
       (Array.isArray(o.ids) ? o.ids : []).forEach(function (id, i) { if (Array.isArray(id)) ids['bk:' + i] = id.map(String); });
       save('chids_' + p.id, ids);
     });
-    if (Store.playlist(d.act)) Store.setActive(d.act);
+    Store.setActive(Store.playlist(d.act) ? d.act : act);
     if (Array.isArray(d.yt)) save('ytChannels', d.yt.filter(function (c) { return isMap(c) && typeof c.id === 'string'; }));
   };
 

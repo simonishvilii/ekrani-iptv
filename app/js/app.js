@@ -3,7 +3,7 @@
   'use strict';
   var K = U.KEY;
 
-  var VERSION = '1.3.42';
+  var VERSION = '1.3.43';
 
   var NAV = [
     { id: 'live', icon: 'live', screen: function () { return Live; } },
@@ -252,35 +252,6 @@
     sleepAsk = Modal.top();
   }
 
-  /* -------- playlist form -------- */
-  function editPlaylist(pl) {
-    var isNew = !pl || !pl.id;   // a prefilled object without id (from the phone) is new too
-    pl = pl || { type: 'm3u' };
-    return Modal.form(I18n.t(isNew ? 'add_playlist' : 'edit_playlist'), [
-      { id: 'type', label: I18n.t('pl_type'), type: 'choice', value: pl.type, options: [{ v: 'm3u', l: I18n.t('m3u_url') }, { v: 'xtream', l: I18n.t('xtream') }] },
-      { id: 'name', label: I18n.t('pl_name'), value: pl.name || '', placeholder: 'My IPTV' },
-      { id: 'url', label: I18n.t('pl_url'), value: pl.url || '', placeholder: 'http://example.com/playlist.m3u', visible: function (v) { return v.type === 'm3u'; } },
-      { id: 'server', label: I18n.t('pl_server'), value: pl.server || '', placeholder: 'http://host:8080', visible: function (v) { return v.type === 'xtream'; } },
-      { id: 'user', label: I18n.t('pl_user'), value: pl.user || '', visible: function (v) { return v.type === 'xtream'; } },
-      { id: 'pass', label: I18n.t('pl_pass'), type: 'password', value: pl.pass || '', visible: function (v) { return v.type === 'xtream'; } },
-      { id: 'epg', label: I18n.t('pl_epg'), value: pl.epg || '', placeholder: I18n.t('epg_sources_hint') }
-    ], function (v) {
-      if (v.type === 'm3u' && !/^https?:\/\//i.test(v.url || '') && v.url !== LOCAL_PL) return I18n.t('fill_required');
-      if (v.type === 'xtream' && (!v.server || !v.user || !v.pass)) return I18n.t('fill_required');
-      return null;
-    }).then(function (v) {
-      if (!v) return null;
-      var out = { id: pl.id, type: v.type, name: v.name || (v.type === 'xtream' ? Xtream.normBase(v.server).replace(/^https?:\/\//, '') : 'M3U'), epg: v.epg || '' };
-      if (v.type === 'm3u') out.url = v.url; else { out.server = Xtream.normBase(v.server); out.user = v.user; out.pass = v.pass; }
-      var first = Store.playlists().length === 0;
-      Store.savePlaylist(out);
-      // the old copy of an M3U playlist is kept: favourites etc. are carried over from it to the new addresses
-      if (out.id && !(pl.type === 'm3u' && out.type === 'm3u')) Cache.remove('pl:' + out.id);
-      if (first || isNew) { Store.setActive(out.id); App.reload(true); }
-      return out;
-    });
-  }
-
   function dropScreen() {
     if (curScreen) { curScreen.blur(); curScreen.hide(); }
     curScreen = null;
@@ -297,23 +268,10 @@
     })['catch'](function () { /* this build has no playlist file */ });
   }
 
-  /* first start: the phone QR and "type it on the TV" side by side */
-  function welcome(own) {
+  /* nothing to play yet: the TV is linked to an OnTV account. Playlists come only from there. */
+  function welcome() {
     dropScreen();
-    if (!own && Account.on()) { Account.show(); return; }
-    function onTv(prefill) { editPlaylist(prefill || null).then(function (pl) { if (!pl) welcome(); }); }
-    function plain() { Modal.alert(I18n.t('welcome_title'), U.esc(I18n.t('welcome_text'))).then(function () { onTv(); }); }
-    if (!Lan.available()) { plain(); return; }
-    Lan.session({
-      title: I18n.t('welcome_title'),
-      intro: '<div class="lan-intro">' + U.esc(I18n.t('welcome_text')) + '</div>',
-      buttons: [{ v: 'tv', l: I18n.t('lan_enter_tv'), primary: true }, { v: 'bak', l: I18n.t('bak_restore') }]
-    }).then(function (r) {
-      if (r === 'bak') { Lan.restore().then(function () { welcome(true); }); return; }
-      if (r && r.item) onTv(r.item);
-      else if (r === 'fail') plain();
-      else onTv();   // "type on the TV", or Back
-    });
+    Account.show();
   }
 
   var App = {
@@ -377,8 +335,6 @@
       if (on) delete sessionUnlocked[group];
       return Store.isLocked(group);
     },
-
-    editPlaylist: editPlaylist,
 
     sleepLeft: function () { return sleepAt ? Math.max(1, Math.ceil((sleepAt - Date.now()) / 60000)) + ' ' + I18n.t('min_unit') : ''; },
     sleepMenu: function () {

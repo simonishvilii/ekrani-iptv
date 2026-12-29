@@ -35,7 +35,7 @@
   function defs() {
     var out = [];
     if (Account.on()) out.push({ h: 'OnTV' }, { type: 'action', id: 'account', label: I18n.t('acc_title'), value: Account.status() });
-    out.push({ h: I18n.t('playlists') });
+    if (Store.playlists().length) out.push({ h: I18n.t('playlists') });
     var active = Store.active();
     Store.playlists().forEach(function (p) {
       out.push({
@@ -45,8 +45,6 @@
         on: active && active.id === p.id
       });
     });
-    out.push({ type: 'action', id: 'add', label: '+ ' + I18n.t('add_playlist') });
-    out.push({ type: 'action', id: 'lan', label: '+ ' + I18n.t('lan_setup') });
 
     out.push({ h: I18n.t('yt_channels') });
     YtChannels.list().forEach(function (c) {
@@ -238,9 +236,7 @@
     if (r.type === 'ytch') { ytMenu(r.ch); return; }
     switch (r.id) {
       case 'account': Account.show(); break;
-      case 'add': App.editPlaylist(null).then(render); break;
       case 'refresh': App.reload(true); break;
-      case 'lan': Lan.open(); break;
       case 'sleep': App.sleepMenu().then(render); break;
       case 'backup': Lan.backup(); break;
       case 'yt_add': ytAdd(''); break;
@@ -404,7 +400,7 @@
   /* key and channels typed on a phone (QR page served by the TV service) */
   function ytPhone() {
     if (!Lan.available()) { U.toast(I18n.t('lan_tv_only')); return; }
-    Lan.session({ mode: 'yt', title: I18n.t('yt_phone') }).then(function (r) {
+    Lan.session({ title: I18n.t('yt_phone') }).then(function (r) {
       var it = r && r.item;
       if (!it || it.type !== 'yt') return;
       var key = String(it.key || '').replace(/\s+/g, '');
@@ -434,12 +430,10 @@
     var isActive = Store.active() && Store.active().id === pl.id;
     var items = [];
     if (!isActive) items.push({ label: I18n.t('activate'), icon: 'play', value: 'activate' });
-    if (!pl.managed) items.push({ label: I18n.t('edit'), icon: 'settings', value: 'edit' });
     if (isActive) items.push({ label: I18n.t('refresh'), icon: 'archive', value: 'refresh' });
     if (!pl.managed) items.push({ label: I18n.t('delete'), icon: 'lock', value: 'delete', danger: true });
     Modal.menu(pl.name, items).then(function (v) {
       if (v === 'activate') { Store.setActive(pl.id); App.reload(false); }
-      else if (v === 'edit') App.editPlaylist(pl).then(function (saved) { render(); if (saved && isActive) App.reload(true); });
       else if (v === 'refresh') App.reload(true);
       else if (v === 'delete') {
         Modal.confirm(I18n.t('confirm_delete')).then(function (y) {
