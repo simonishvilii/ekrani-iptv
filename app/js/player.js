@@ -902,6 +902,7 @@
 
     playLive: function (ch, opts) {
       opts = opts || {};
+      if (Account.locked()) { if (!opts.browse) Account.refuse(); return; }
       pausedAt = 0;
       savePos();
       clearTimeout(retryTimer);
@@ -935,6 +936,7 @@
 
     playCatchup: function (ch, prog, opts) {
       opts = opts || {};
+      if (Account.locked()) { Account.refuse(); return; }
       var url = Data.catchupUrl(ch, prog);
       if (!url) { U.toast(I18n.t('no_archive')); return; }
       sw = null;

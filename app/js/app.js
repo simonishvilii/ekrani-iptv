@@ -3,7 +3,7 @@
   'use strict';
   var K = U.KEY;
 
-  var VERSION = '1.3.41';
+  var VERSION = '1.3.42';
 
   var NAV = [
     { id: 'live', icon: 'live', screen: function () { return Live; } },
@@ -379,7 +379,6 @@
     },
 
     editPlaylist: editPlaylist,
-    welcome: function () { welcome(true); },   // for a playlist of the user's own
 
     sleepLeft: function () { return sleepAt ? Math.max(1, Math.ceil((sleepAt - Date.now()) / 60000)) + ' ' + I18n.t('min_unit') : ''; },
     sleepMenu: function () {
@@ -404,12 +403,13 @@
         [Live, Guide, YouTube, Search, Settings].forEach(function (s) { s.reset(); });
         App.show('live');
         App.bootMark('ui');
-        if (Store.get('autoplay')) Live.playLast(!!boot);   // at start-up straight to full screen
+        if (Store.get('autoplay') && !Account.locked()) Live.playLast(!!boot);   // at start-up straight to full screen
         Player.dropWarm();
       }).catch(function (e) {
         busy.close();
         Player.dropWarm();
         console.error(e);
+        if (Account.locked()) { Store.dropAccount(); welcome(); return; }   // no saved list either: what the site says
         Modal.alert(I18n.t('load_error'), U.esc(Store.active() && Store.active().managed ? I18n.t('acc_offline') : e.message || String(e))).then(function () {
           App.show('settings');
         });

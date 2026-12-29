@@ -24,9 +24,31 @@
     return c && h > 0 && Date.now() - c.time < h * 3600000;
   }
 
+  /* the account may not watch any more (Account): its channel list stays to look at, without any stream address.
+     An address is also a channel's key, so the keys are replaced; moveRefs() carries favourites etc. over, and back. */
+  function bare(data) {
+    return {
+      epgUrls: data.epgUrls || [],
+      items: liveOnly(data.items).map(function (x, i) {
+        var o = {};
+        Object.keys(x).forEach(function (k) { o[k] = x[k]; });
+        o.key = 'off:' + i; o.url = '';
+        if (x.catchup) o.catchup = { type: x.catchup.type, days: x.catchup.days, source: '' };
+        return o;
+      })
+    };
+  }
+
   function loadM3U(pl, force) {
     var key = 'pl:' + pl.id;
     return Cache.get(key).then(function (c) {
+      if (pl.off) {
+        if (!c || !c.data || !c.data.items) throw new Error('No channel list');
+        if (!c.url) return c.data;
+        D.old = c.data.items;
+        var b = bare(c.data);
+        return Cache.set(key, { time: c.time, url: '', data: b }).then(function () { return b; });
+      }
       if (!force && fresh(c) && c.url === pl.url) return c.data;
       return Net.text(pl.url).then(function (txt) {
         if (!/#EXTINF/i.test(txt)) throw new Error('Not an M3U playlist');

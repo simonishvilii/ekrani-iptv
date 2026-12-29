@@ -153,6 +153,7 @@
   var SITE = 'https://ontv.ge';        // no slash at the end; empty = no accounts
   var KEY = 'ekrani.account';
   var EVERY = 5 * 60000;               // how often the site is asked while the app is open
+  var SOON = 30000;                    // … while it does not let this TV watch: a payment is noticed quickly
   var GRACE = 3 * 86400000;            // the site cannot be reached: watching goes on this long, never past `until`
 
   // development only (npm run dev): try it against a local copy of the site
@@ -220,11 +221,24 @@
   /* takes over the site's answer; resolves nothing, returns 'on' | 'changed' | 'off' */
   function apply(r) {
     var p = mine();
-    if (!r.playlist) { if (p) Store.dropAccount(); return 'off'; }
+    if (!r.playlist) {
+      // still this subscriber's TV: the channel list stays, playing asks for a package
+      if (p) { if (/^(unpaired|pending|rejected|new)$/.test(r.state)) Store.dropAccount(); else if (!p.off) Store.lockAccount(); }
+      return 'off';
+    }
     if (p && p.url === r.playlist.url && (p.epg || '') === (r.playlist.epg || '')) return 'on';
     Store.savePlaylist({ id: Store.ACC_ID, type: 'm3u', name: 'OnTV', url: r.playlist.url, epg: r.playlist.epg || '', managed: true });
     if (!p) Store.setActive(Store.ACC_ID);
     return 'changed';
+  }
+
+  function locked() { var p = Store.active(); return !!(p && p.managed && p.off); }
+
+  /* a channel was chosen that may not be played */
+  function refuse() {
+    if (Modal.isOpen()) return;
+    Modal.alert('OnTV', U.esc(text()));
+    check();                             // perhaps it is paid by now
   }
 
   function stale() { return (acc.until && Date.now() > acc.until) || Date.now() - (acc.seen || 0) > GRACE; }
@@ -237,21 +251,23 @@
   /* the right to watch ended while the app is open */
   function cut(watching) {
     if (!watching) return;               // one of the user's own playlists is on: only the entry disappears
+    var playing = !!Player.current();
     Player.stop();
-    Modal.closeAll();
-    show();
+    if (!locked()) { Modal.closeAll(); show(); return; }
+    if (window.YtPlayer && YtPlayer.isOpen()) return;   // a YouTube video goes on; channels are refused anyway
+    App.reload(false).then(function () { if (playing && locked()) refuse(); });
   }
 
   function check() {
     if (!SITE || !acc.token || screen || document.hidden) return;
-    var pl = Store.active(), had = !!mine(), watching = !!pl && pl.id === Store.ACC_ID;
+    var pl = Store.active(), had = !!mine() && !mine().off, watching = !!pl && pl.id === Store.ACC_ID;
     ask().then(function (r) {
       if (screen) return;
       var res = apply(r);
-      if (res === 'off' && had) cut(watching);
+      if (res === 'off' && (had || (watching && !mine()))) cut(watching);
       else if (res === 'changed' && (watching || !pl)) App.reload(true);
     }, function () {
-      if (had && stale()) { acc.message = null; Store.dropAccount(); cut(watching); }
+      if (had && stale()) { acc.message = null; keep(); Store.lockAccount(); cut(watching); }
     });
   }
 
@@ -273,7 +289,8 @@
         linked();
         return;
       }
-      if (r) apply(r); else if (stale()) Store.dropAccount();   // not even from the cache
+      if (r) apply(r); else if (mine() && !mine().off && stale()) { acc.message = null; keep(); Store.lockAccount(); }
+      if (locked() && !(Data.state.loaded && Data.state.pl && Data.state.pl.id === Store.ACC_ID)) { over(); App.reload(false); return; }   // at start-up: the list
       var un = r && r.state === 'unpaired';
       (un ? Lan.qr(r.url)['catch'](function () { return ''; }) : Promise.resolve('')).then(function (svg) {
         if (screen !== me) return;
@@ -282,7 +299,6 @@
             '<div class="lan-url">' + U.esc(r.url.replace(/^https?:\/\//, '')) + '</div><div class="lan-code">' + U.esc(I18n.t('lan_code')) + ':<b>' + U.esc(r.code) + '</b></div></div></div>'
           : U.esc(r ? text() : I18n.t('acc_offline'));
         var btns = un ? [] : [{ v: 'again', l: I18n.t('acc_again'), primary: true }];
-        btns.push({ v: 'own', l: I18n.t('acc_own'), primary: un });
         if (r && !un && r.state !== 'rejected') btns.push({ v: 'out', l: I18n.t('acc_out') });
         Modal.buttons(un ? I18n.t('acc_link') : 'OnTV', html, btns).then(function (v) {
           if (screen !== me) return;
@@ -290,7 +306,9 @@
           if (v === 'again') { busy = Modal.busy(I18n.t('loading')); step().then(draw); return; }
           over();
           if (v === 'out') { signOut(); return; }
-          if (Store.active()) App.reload(false); else App.welcome();
+          // Back: Settings also has "add a playlist"
+          if (!Store.active()) App.show('settings');
+          else if (!Data.state.loaded || !Data.state.pl || Data.state.pl.id !== Store.active().id) App.reload(false);
         });
         var d = Modal.top();
         (function wait() {
@@ -335,13 +353,16 @@
     show: show,
     status: status,
     /* before the first playlist is loaded: may the account's playlist be used without asking the site first? */
-    ready: function () { return !mine() || !stale(); },
+    ready: function () { return !mine() || mine().off || !stale(); },
+    /* the active playlist is the account's and may not be played now */
+    locked: locked,
+    refuse: refuse,
     start: function () {
       if (!SITE) return;
       setTimeout(check, 4000);
       setInterval(check, EVERY);
       // the minute the paid time ends
-      setInterval(function () { if (acc.until && mine() && Date.now() > acc.until) check(); }, 30000);
+      setInterval(function () { if (mine() && (mine().off || (acc.until && Date.now() > acc.until))) check(); }, SOON);
       document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(check, 3000); });
     }
   };

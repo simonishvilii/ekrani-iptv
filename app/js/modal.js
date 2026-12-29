@@ -164,7 +164,7 @@
         btns.forEach(function (x, i) {
           b += '<div class="mf btn' + (x.primary ? ' primary' : '') + '" data-row="b" data-i="' + i + '">' + U.esc(x.l) + '</div>';
         });
-        d.box.innerHTML = (title ? '<div class="modal-title">' + U.esc(title) + '</div>' : '') + '<div class="modal-text">' + html + '</div><div class="btn-row">' + b + '</div>';
+        d.box.innerHTML = (title ? '<div class="modal-title">' + U.esc(title) + '</div>' : '') + '<div class="modal-text">' + html + '</div>' + (b ? '<div class="btn-row">' + b + '</div>' : '');
         d.onActivate = function (f) { d.close(); resolve(btns[+f.getAttribute('data-i')].v); };
         d.onCancel = function () { resolve(null); };
         d.show();

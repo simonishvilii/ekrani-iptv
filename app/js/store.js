@@ -99,6 +99,15 @@
       if (activeId === Store.ACC_ID) Store.setActive(playlists.length ? playlists[0].id : null);
     },
 
+    /* the account may not watch for now: its channel list stays (Data removes the stream addresses), the playlist's address goes */
+    lockAccount: function () {
+      var p = Store.playlist(Store.ACC_ID);
+      if (!p) return;
+      p.url = ''; p.off = true;
+      save('playlists', playlists);
+      try { localStorage.removeItem(PREFIX + 'lastplay_' + Store.ACC_ID); } catch (e) { /* ignore */ }
+    },
+
     /* per-playlist lists */
     list: function (name) {
       var pl = Store.active();
