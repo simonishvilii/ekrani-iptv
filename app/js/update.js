@@ -1,17 +1,16 @@
-/* App updates from GitHub: checks ota/version.json at start and every few hours; a newer version is offered
+/* App updates from https://ontv.ge (GitHub when the site does not answer): checks version.json at start and every few hours; a newer version is offered
    on screen and, when accepted, downloaded and started (js/boot.js runs it from then on). */
 (function () {
   'use strict';
 
-  var BASE = 'https://raw.githubusercontent.com/simonishvilii/ekrani-iptv/main/ota/';
   var FIRST = 8000, EVERY = 3 * 3600000;
   var declined = {};     // versions answered "No" in this session
   var busy = false, timer = null;
 
   function boot() { return window.Boot || { native: { v: '', h: '' }, newer: function () { return false; } }; }
 
-  function fetchText(name) {
-    return Net.text(BASE + name + '?t=' + Date.now(), { timeout: 60000 });
+  function fetchText(url) {
+    return Net.text(url + '?t=' + Date.now(), { timeout: 60000 });
   }
 
   /* a small repo file as it is right now: raw.githubusercontent serves pushed changes up to ~5 min late,
@@ -29,6 +28,24 @@
     });
   }
 
+  /* what is the newest version: { …the json file…, base: where its files are } */
+  var SITE = 'https://ontv.ge/';
+  function manifest(name, repoPath) {
+    return Net.text(SITE + 'api/app/' + name + '?t=' + Date.now(), { timeout: 20000 }).then(function (t) {
+      var r = JSON.parse(t);
+      if (!r || !(r.version || r.code)) throw new Error('site');
+      r.base = SITE + 'app/';
+      return r;
+    })['catch'](function (e) {
+      console.warn('no answer from the site, using GitHub', name, e);
+      return fresh(repoPath).then(function (t) {
+        var r = JSON.parse(t);
+        if (r) r.base = RAW + 'ota/';
+        return r;
+      });
+    });
+  }
+
   /* the app is in a state where a question may pop up */
   function quiet() { return !Modal.isOpen() && !(window.YtPlayer && YtPlayer.isOpen()); }
 
@@ -39,8 +56,7 @@
   /* a newer APK than this one, or null */
   function apkCheck() {
     if (!AND) return Promise.resolve(null);
-    return fresh('apk/android.json').then(function (t) {
-      var a = JSON.parse(t);
+    return manifest('android.json', 'apk/android.json').then(function (a) {
       return a && a.code > AND.code && a.apk ? a : null;
     })['catch'](function (e) { console.warn('apk check failed', e); return null; });
   }
@@ -89,8 +105,7 @@
   }
 
   function checkOta(manual) {
-    fresh('ota/version.json').then(function (t) {
-      var r = JSON.parse(t);
+    manifest('version.json', 'ota/version.json').then(function (r) {
       busy = false;
       if (!r || !r.version || !boot().newer(r.version, App.version) || (declined[r.version] && manual !== true)) {
         if (manual === true) U.toast(I18n.t('upd_latest') + ' (' + App.version + ')', 3000);
@@ -133,7 +148,7 @@
 
   function install(r) {
     var bz = Modal.busy(I18n.t('upd_loading'));
-    Promise.all([fetchText(r.js || 'app.js'), fetchText(r.css || 'app.css')]).then(function (f) {
+    Promise.all([fetchText(r.base + (r.js || 'app.js')), fetchText(r.base + (r.css || 'app.css'))]).then(function (f) {
       var js = f[0], css = f[1];
       // whole files of this very version, or nothing
       if (!js || !css || (r.jsLen && js.length !== r.jsLen) || (r.cssLen && css.length !== r.cssLen) || js.indexOf(r.version) < 0) {

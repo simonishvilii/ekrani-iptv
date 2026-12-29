@@ -4,11 +4,11 @@
 ფუნქციებით Televizo-ს მსგავსია, მაგრამ კოდი, დიზაინი და აიქონი სრულიად ახალია.
 APK-ს კოდი გამოყენებული არ არის.
 
-**ვერსია 1.3.38.** პაკეტი იქმნება `npm run build`-ით: `dist/com.ekrani.iptv_1.3.38_all.ipk` (dist/ GitHub-ზე არ იტვირთება).
+**ვერსია 1.3.41.** პაკეტი იქმნება `npm run build`-ით: `dist/com.ekrani.iptv_1.3.41_all.ipk` (dist/ GitHub-ზე არ იტვირთება).
 
-**Android TV:** მზა APK — ტელევიზორის Downloader-ში აკრიფეთ **`is.gd/ekrani`** — [apk/ekrani-iptv.apk](https://raw.githubusercontent.com/simonishvilii/ekrani-iptv/main/apk/ekrani-iptv.apk) (იხ. [1ა](#1ა-android-tv--google-tv-ზე-დაყენება)).
+**Android TV:** მზა APK — ტელევიზორის Downloader-ში აკრიფეთ **`ontv.ge/apk`** — [apk/ekrani-iptv.apk](https://raw.githubusercontent.com/simonishvilii/ekrani-iptv/main/apk/ekrani-iptv.apk) (იხ. [1ა](#1ა-android-tv--google-tv-ზე-დაყენება)).
 
-აპი განახლებებს თავად ამოწმებს ამ რეპოზიტორიიდან (`ota/`) — იხ. [განახლებები](#განახლებები).
+აპი განახლებებს თავად ამოწმებს ontv.ge-ზე, ხოლო თუ საიტი არ პასუხობს, ამ რეპოზიტორიიდან (`ota/`) — იხ. [განახლებები](#განახლებები).
 
 ---
 
@@ -22,7 +22,7 @@ APK-ს კოდი გამოყენებული არ არის.
    - Host: ტელევიზორის IP
    - Passphrase: Developer Mode აპში ნაჩვენები კოდი
 4. აირჩიეთ ტელევიზორი, დააჭირეთ **Install** და მიუთითეთ ფაილი:
-   `dist\com.ekrani.iptv_1.3.38_all.ipk`
+   `dist\com.ekrani.iptv_1.3.41_all.ipk`
 
    ახალი ვერსია ძველს ზემოდან ეყენება, წაშლა საჭირო არ არის.
 5. აპი გამოჩნდება ტელევიზორის აპების სიაში, სახელით **OnTV**.
@@ -38,7 +38,7 @@ APK-ს კოდი გამოყენებული არ არის.
 
 1. ტელევიზორზე Google Play-დან დააყენეთ აპი **Downloader** (AFTVnews).
 2. ნება დართეთ უცნობი წყაროებიდან დაყენებას: **Settings → Apps → Security / Special app access → Install unknown apps → Downloader → ON** (Xiaomi/TCL-ზე მენიუს სახელები ცოტა განსხვავდება).
-3. Downloader-ში ჩაწერეთ მოკლე ბმული **`is.gd/ekrani`**
+3. Downloader-ში ჩაწერეთ მოკლე ბმული **`ontv.ge/apk`**
    (სრული ბმული: `https://raw.githubusercontent.com/simonishvilii/ekrani-iptv/main/apk/ekrani-iptv.apk`).
    ჩამოტვირთვის შემდეგ დააჭირეთ **Install**.
 4. აპი გამოჩნდება აპების სიაში სახელით **OnTV**.
