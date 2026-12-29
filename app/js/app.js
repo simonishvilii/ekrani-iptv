@@ -3,7 +3,7 @@
   'use strict';
   var K = U.KEY;
 
-  var VERSION = '1.3.38';
+  var VERSION = '1.3.39';
 
   var NAV = [
     { id: 'live', icon: 'live', screen: function () { return Live; } },
@@ -298,8 +298,9 @@
   }
 
   /* first start: the phone QR and "type it on the TV" side by side */
-  function welcome() {
+  function welcome(own) {
     dropScreen();
+    if (!own && Account.on()) { Account.show(); return; }
     function onTv(prefill) { editPlaylist(prefill || null).then(function (pl) { if (!pl) welcome(); }); }
     function plain() { Modal.alert(I18n.t('welcome_title'), U.esc(I18n.t('welcome_text'))).then(function () { onTv(); }); }
     if (!Lan.available()) { plain(); return; }
@@ -308,7 +309,7 @@
       intro: '<div class="lan-intro">' + U.esc(I18n.t('welcome_text')) + '</div>',
       buttons: [{ v: 'tv', l: I18n.t('lan_enter_tv'), primary: true }, { v: 'bak', l: I18n.t('bak_restore') }]
     }).then(function (r) {
-      if (r === 'bak') { Lan.restore().then(welcome); return; }
+      if (r === 'bak') { Lan.restore().then(function () { welcome(true); }); return; }
       if (r && r.item) onTv(r.item);
       else if (r === 'fail') plain();
       else onTv();   // "type on the TV", or Back
@@ -378,6 +379,7 @@
     },
 
     editPlaylist: editPlaylist,
+    welcome: function () { welcome(true); },   // for a playlist of the user's own
 
     sleepLeft: function () { return sleepAt ? Math.max(1, Math.ceil((sleepAt - Date.now()) / 60000)) + ' ' + I18n.t('min_unit') : ''; },
     sleepMenu: function () {
@@ -408,7 +410,7 @@
         busy.close();
         Player.dropWarm();
         console.error(e);
-        Modal.alert(I18n.t('load_error'), U.esc(e.message || String(e))).then(function () {
+        Modal.alert(I18n.t('load_error'), U.esc(Store.active() && Store.active().managed ? I18n.t('acc_offline') : e.message || String(e))).then(function () {
           App.show('settings');
         });
       });
@@ -444,6 +446,7 @@
       setInterval(Epg.check, 10 * 60000);
       window.addEventListener('online', function () { setTimeout(function () { Epg.check(true); }, 5000); });
       Update.start();
+      Account.start();
 
       document.addEventListener('keydown', onKeyDown, true);
       document.addEventListener('keyup', onKeyUp, true);
@@ -461,7 +464,7 @@
       });
 
       function go() {
-        if (!Store.active()) { welcome(); return; }
+        if (!Store.active() || (Store.active().managed && !Account.ready())) { welcome(); return; }
         // start the last channel's stream right away; the playlist, guide and screens load meanwhile
         var lp = Store.get('autoplay') && Store.lastPlay();
         // (not a Flussonic MPEG-TS address once the format is HLS again: playLive would replace it at once)

@@ -34,13 +34,14 @@
 
   function defs() {
     var out = [];
+    if (Account.on()) out.push({ h: 'OnTV' }, { type: 'action', id: 'account', label: I18n.t('acc_title'), value: Account.status() });
     out.push({ h: I18n.t('playlists') });
     var active = Store.active();
     Store.playlists().forEach(function (p) {
       out.push({
         type: 'playlist', pl: p,
         label: p.name || p.url || p.server,
-        value: (p.type === 'xtream' ? 'Xtream' : 'M3U') + (active && active.id === p.id ? ' • ' + I18n.t('active') : ''),
+        value: (p.managed ? I18n.t('acc_title') : p.type === 'xtream' ? 'Xtream' : 'M3U') + (active && active.id === p.id ? ' • ' + I18n.t('active') : ''),
         on: active && active.id === p.id
       });
     });
@@ -236,6 +237,7 @@
     if (r.type === 'playlist') { playlistMenu(r.pl); return; }
     if (r.type === 'ytch') { ytMenu(r.ch); return; }
     switch (r.id) {
+      case 'account': Account.show(); break;
       case 'add': App.editPlaylist(null).then(render); break;
       case 'refresh': App.reload(true); break;
       case 'lan': Lan.open(); break;
@@ -432,9 +434,9 @@
     var isActive = Store.active() && Store.active().id === pl.id;
     var items = [];
     if (!isActive) items.push({ label: I18n.t('activate'), icon: 'play', value: 'activate' });
-    items.push({ label: I18n.t('edit'), icon: 'settings', value: 'edit' });
+    if (!pl.managed) items.push({ label: I18n.t('edit'), icon: 'settings', value: 'edit' });
     if (isActive) items.push({ label: I18n.t('refresh'), icon: 'archive', value: 'refresh' });
-    items.push({ label: I18n.t('delete'), icon: 'lock', value: 'delete', danger: true });
+    if (!pl.managed) items.push({ label: I18n.t('delete'), icon: 'lock', value: 'delete', danger: true });
     Modal.menu(pl.name, items).then(function (v) {
       if (v === 'activate') { Store.setActive(pl.id); App.reload(false); }
       else if (v === 'edit') App.editPlaylist(pl).then(function (saved) { render(); if (saved && isActive) App.reload(true); });

@@ -38,7 +38,7 @@
         // a playlist file of a test build that a later package no longer has: its last copy, quietly
         if (c && c.url !== pl.url) c = null;   // the address was changed: not the old playlist's channels
         if (c && !/^https?:\/\//i.test(pl.url)) return c.data;
-        if (c) { U.toast(I18n.t('load_error') + ': ' + e.message); return c.data; }
+        if (c) { U.toast(I18n.t('load_error') + (pl.managed ? '' : ': ' + e.message)); return c.data; }
         throw e;
       });
     }).then(function (data) {

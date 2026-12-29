@@ -53,6 +53,7 @@
 
   var Store = {
     LOCAL_ID: 'plocal',
+    ACC_ID: 'pacc',         // the playlist of the OnTV account (see Account in lan.js)
     get: function (k) { return settings[k]; },
     set: function (k, v) { settings[k] = v; save('settings', settings); },
     def: function (k) { return DEFAULTS[k]; },
@@ -87,6 +88,15 @@
       Cache.remove('epg:' + id);
       Cache.removePrefix('epgc:' + id + ':');
       if (activeId === id) Store.setActive(playlists.length ? playlists[0].id : null);
+    },
+
+    /* the account may not watch any more: its playlist goes, favourites etc. stay for when it is paid again
+       (its channel list stays in the cache too: favourites are carried over from it to new addresses) */
+    dropAccount: function () {
+      playlists = playlists.filter(function (p) { return p.id !== Store.ACC_ID; });
+      save('playlists', playlists);
+      try { localStorage.removeItem(PREFIX + 'lastplay_' + Store.ACC_ID); } catch (e) { /* ignore */ }
+      if (activeId === Store.ACC_ID) Store.setActive(playlists.length ? playlists[0].id : null);
     },
 
     /* per-playlist lists */
@@ -285,7 +295,7 @@
   Store.exportData = function (ids) {
     var d = { v: 1, set: {}, pl: [], act: activeId, yt: load('ytChannels', []) };
     Object.keys(DEFAULTS).forEach(function (k) { if (settings[k] !== DEFAULTS[k]) d.set[k] = settings[k]; });
-    return playlists.filter(function (p) { return p.id !== Store.LOCAL_ID; }).reduce(function (chain, p) {
+    return playlists.filter(function (p) { return p.id !== Store.LOCAL_ID && p.id !== Store.ACC_ID; }).reduce(function (chain, p) {
       return chain.then(function () { return p.type === 'xtream' ? {} : ids(p); }).then(function (known) {
         var o = { p: p }, bk = {}, list = [];
         var missing = load('chids_' + p.id, {});
@@ -332,14 +342,14 @@
     var d = unpack(text);
     if (!isMap(d) || d.v !== 1 || !isMap(d.set) || !Array.isArray(d.pl)) return null;
     d.pl = d.pl.filter(function (o) {
-      return isMap(o) && isMap(o.p) && /^\w+$/.test(o.p.id) && o.p.id !== Store.LOCAL_ID && (o.p.type === 'm3u' || o.p.type === 'xtream');
+      return isMap(o) && isMap(o.p) && /^\w+$/.test(o.p.id) && o.p.id !== Store.LOCAL_ID && o.p.id !== Store.ACC_ID && (o.p.type === 'm3u' || o.p.type === 'xtream');
     });
     return d;
   };
 
   /* replaces the playlists and settings with those of the backup; the app has to be restarted afterwards */
   Store.importData = function (d) {
-    playlists.map(function (p) { return p.id; }).forEach(function (id) { if (id !== Store.LOCAL_ID) Store.deletePlaylist(id); });
+    playlists.map(function (p) { return p.id; }).forEach(function (id) { if (id !== Store.LOCAL_ID && id !== Store.ACC_ID) Store.deletePlaylist(id); });
     var set = { m133: true, m135: true, m1320: true };
     if (settings.localPlGone) set.localPlGone = true;
     Object.keys(DEFAULTS).forEach(function (k) {

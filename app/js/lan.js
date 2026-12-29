@@ -141,4 +141,208 @@
   };
 
   window.Lan = Lan;
+  window.Lan.qr = function (text) { return loadQr().then(function () { return qrSvg(text); }); };
+})();
+
+/* The subscriber's account on the OnTV site. The TV shows a code, the subscriber confirms it on the site, and from
+   then on the site says whether this TV may watch and which playlist it uses. The address of that playlist is shown
+   nowhere in the app. With SITE empty all of this is off and the app works as before. */
+(function () {
+  'use strict';
+
+  var SITE = '';                       // e.g. 'https://ontv.example' (no slash at the end)
+  var KEY = 'ekrani.account';
+  var EVERY = 5 * 60000;               // how often the site is asked while the app is open
+  var GRACE = 3 * 86400000;            // the site cannot be reached: watching goes on this long, never past `until`
+
+  // development only (npm run dev): try it against a local copy of the site
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { try { SITE = localStorage.getItem('ekrani.site') || SITE; } catch (e) { /* ignore */ } }
+
+  var acc = {}, asking = null, screen = null;
+  try { acc = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { acc = {}; }
+  function keep() { try { localStorage.setItem(KEY, JSON.stringify(acc)); } catch (e) { console.warn(e); } }
+
+  function uuid() {
+    var b = new Uint8Array(16), s = '';
+    crypto.getRandomValues(b);
+    for (var i = 0; i < 16; i++) s += (b[i] + 256).toString(16).slice(1);
+    return s;
+  }
+
+  function info() {
+    var ua = navigator.userAgent, m = /Android[^;)]*;\s*([^;)]+?)(\s+Build|[;)])/.exec(ua);
+    var android = !!window.EkraniAndroid;
+    return { platform: android ? 'android' : window.PalmServiceBridge ? 'webos' : 'web', model: android ? (m ? m[1].slice(0, 80) : 'Android TV') : 'LG webOS', app_version: App.version };
+  }
+
+  function post(path, body) {
+    return new Promise(function (resolve, reject) {
+      var x = new XMLHttpRequest();
+      x.open('POST', SITE + '/api/tv/' + path, true);
+      x.timeout = 15000;
+      x.setRequestHeader('Content-Type', 'application/json');
+      x.setRequestHeader('Accept', 'application/json');
+      if (acc.token) x.setRequestHeader('Authorization', 'Bearer ' + acc.token);
+      function fail(st) { var e = new Error('site'); e.status = st; reject(e); }
+      x.onload = function () {
+        if (x.status !== 200) { fail(x.status); return; }
+        try { resolve(JSON.parse(x.responseText)); } catch (e) { fail(0); }
+      };
+      x.onerror = x.ontimeout = function () { fail(0); };
+      x.send(JSON.stringify(body || {}));
+    });
+  }
+
+  function register() {
+    acc = {};
+    return post('register', Object.assign({ uid: uuid() }, info())).then(function (r) { acc.token = r.token; keep(); return r; });
+  }
+
+  /* asks the site; resolves with its answer. One question at a time. */
+  function ask() {
+    if (asking) return asking;
+    asking = (acc.token ? post('state', info())['catch'](function (e) {
+      if (e.status === 401) return register();      // the TV was removed in the admin panel
+      throw e;
+    }) : register()).then(function (r) {
+      acc.state = r.state; acc.until = r.until || 0; acc.seen = Date.now(); acc.name = r.account || '';
+      acc.message = r.message || null;
+      keep();
+      return r;
+    });
+    function end() { asking = null; }
+    asking.then(end, end);
+    return asking;
+  }
+
+  function mine() { return Store.playlist(Store.ACC_ID); }
+
+  /* takes over the site's answer; resolves nothing, returns 'on' | 'changed' | 'off' */
+  function apply(r) {
+    var p = mine();
+    if (!r.playlist) { if (p) Store.dropAccount(); return 'off'; }
+    if (p && p.url === r.playlist.url && (p.epg || '') === (r.playlist.epg || '')) return 'on';
+    Store.savePlaylist({ id: Store.ACC_ID, type: 'm3u', name: 'OnTV', url: r.playlist.url, epg: r.playlist.epg || '', managed: true });
+    if (!p) Store.setActive(Store.ACC_ID);
+    return 'changed';
+  }
+
+  function stale() { return (acc.until && Date.now() > acc.until) || Date.now() - (acc.seen || 0) > GRACE; }
+
+  function text() {
+    var m = acc.message;
+    return (m && (m[Store.get('lang')] || m.en)) || I18n.t('acc_offline');
+  }
+
+  /* the right to watch ended while the app is open */
+  function cut(watching) {
+    if (!watching) return;               // one of the user's own playlists is on: only the entry disappears
+    Player.stop();
+    Modal.closeAll();
+    show();
+  }
+
+  function check() {
+    if (!SITE || !acc.token || screen || document.hidden) return;
+    var pl = Store.active(), had = !!mine(), watching = !!pl && pl.id === Store.ACC_ID;
+    ask().then(function (r) {
+      if (screen) return;
+      var res = apply(r);
+      if (res === 'off' && had) cut(watching);
+      else if (res === 'changed' && (watching || !pl)) App.reload(true);
+    }, function () {
+      if (had && stale()) { acc.message = null; Store.dropAccount(); cut(watching); }
+    });
+  }
+
+  /* the account screen: QR code while the TV is not linked, otherwise what the site says. Goes on by itself. */
+  function show() {
+    if (screen) return;
+    var me = screen = { t: null };
+    var busy = Modal.busy(I18n.t('loading'));
+    function over() { clearTimeout(me.t); if (screen === me) screen = null; }
+    function step() { return ask().then(function (r) { return { r: r }; }, function () { return { r: null }; }); }
+    function draw(a) {
+      if (screen !== me) return;
+      busy.close();
+      var r = a.r;
+      if (r && r.playlist) {
+        var res = apply(r), own = Store.active();
+        over();
+        if (res === 'changed' || !own || !Data.state.loaded) { Store.setActive(Store.ACC_ID); App.reload(true); return; }
+        linked();
+        return;
+      }
+      if (r) apply(r); else if (stale()) Store.dropAccount();   // not even from the cache
+      var un = r && r.state === 'unpaired';
+      (un ? Lan.qr(r.url)['catch'](function () { return ''; }) : Promise.resolve('')).then(function (svg) {
+        if (screen !== me) return;
+        var html = un
+          ? '<div class="lan-box"><div class="lan-qr">' + svg + '</div><div class="lan-text">' + U.esc(I18n.t('acc_scan')) +
+            '<div class="lan-url">' + U.esc(r.url.replace(/^https?:\/\//, '')) + '</div><div class="lan-code">' + U.esc(I18n.t('lan_code')) + ':<b>' + U.esc(r.code) + '</b></div></div></div>'
+          : U.esc(r ? text() : I18n.t('acc_offline'));
+        var btns = un ? [] : [{ v: 'again', l: I18n.t('acc_again'), primary: true }];
+        btns.push({ v: 'own', l: I18n.t('acc_own'), primary: un });
+        if (r && !un && r.state !== 'rejected') btns.push({ v: 'out', l: I18n.t('acc_out') });
+        Modal.buttons(un ? I18n.t('acc_link') : 'OnTV', html, btns).then(function (v) {
+          if (screen !== me) return;
+          clearTimeout(me.t);
+          if (v === 'again') { busy = Modal.busy(I18n.t('loading')); step().then(draw); return; }
+          over();
+          if (v === 'out') { signOut(); return; }
+          if (Store.active()) App.reload(false); else App.welcome();
+        });
+        var d = Modal.top();
+        (function wait() {
+          me.t = setTimeout(function () {
+            if (!d.root.parentNode) { over(); return; }          // closed from elsewhere
+            step().then(function (b) {
+              if (screen !== me || !d.root.parentNode) return;
+              if (!b.r || (r && b.r.state === r.state && b.r.code === r.code)) { wait(); return; }
+              d.close();
+              draw(b);
+            });
+          }, un ? 5000 : 30000);
+        })();
+      });
+    }
+    step().then(draw);
+  }
+
+  function status() {
+    if (!acc.token || !acc.state || acc.state === 'unpaired') return I18n.t('acc_none');
+    return (acc.name || '') + (acc.until ? ' • ' + I18n.t('expires') + ': ' + U.dateTime(acc.until) : '');
+  }
+
+  function linked() {
+    Modal.buttons('OnTV', U.esc(status()), [{ v: 'ok', l: I18n.t('ok'), primary: true }, { v: 'out', l: I18n.t('acc_out') }]).then(function (v) { if (v === 'out') signOut(); });
+  }
+
+  function signOut() {
+    Modal.confirm(I18n.t('acc_out_q')).then(function (y) {
+      if (!y) { if (!Store.active()) show(); return; }
+      post('unlink').then(function () {
+        Player.stop();
+        acc.state = 'unpaired'; acc.until = 0; acc.message = null; keep();
+        Store.dropAccount();
+        App.reload(false);
+      }, function () { U.toast(I18n.t('acc_offline')); if (!Store.active()) show(); });
+    });
+  }
+
+  window.Account = {
+    on: function () { return !!SITE; },
+    show: show,
+    status: status,
+    /* before the first playlist is loaded: may the account's playlist be used without asking the site first? */
+    ready: function () { return !mine() || !stale(); },
+    start: function () {
+      if (!SITE) return;
+      setTimeout(check, 4000);
+      setInterval(check, EVERY);
+      // the minute the paid time ends
+      setInterval(function () { if (acc.until && mine() && Date.now() > acc.until) check(); }, 30000);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(check, 3000); });
+    }
+  };
 })();
