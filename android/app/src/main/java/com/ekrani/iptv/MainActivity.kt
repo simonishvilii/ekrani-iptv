@@ -269,6 +269,9 @@ class MainActivity : Activity() {
         fun versionName(): String = BuildConfigVersion.name(this@MainActivity)
 
         @JavascriptInterface
+        fun installKey(): String = InstallKey.read(this@MainActivity)
+
+        @JavascriptInterface
         fun installApk(url: String) { updater.install(url) }
 
         @JavascriptInterface

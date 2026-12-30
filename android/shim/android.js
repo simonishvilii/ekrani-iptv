@@ -67,6 +67,7 @@
     code: N.versionCode(),
     name: N.versionName(),
     tv: N.isTv(),
+    installKey: N.installKey(),     // '' unless the APK came from the subscriber's own address
     installApk: function (url) { N.installApk(url); }
   };
   window.__ekApk = function (o) {

@@ -166,6 +166,14 @@
     return { platform: android ? 'android' : window.PalmServiceBridge ? 'webos' : 'web', model: android ? (m ? m[1].slice(0, 80) : 'Android TV') : 'LG webOS', app_version: App.version };
   }
 
+  /* Android: an APK from the subscriber's own address on the site brings a one-time key that links the TV without
+     the QR code. It is sent until the site has answered once; what it was worth, the site decides. */
+  function hello() {
+    var o = info(), k = window.EkraniAndroid && EkraniAndroid.installKey;
+    if (k && k !== acc.key) o.install = k;
+    return o;
+  }
+
   function post(path, body) {
     return new Promise(function (resolve, reject) {
       var x = new XMLHttpRequest();
@@ -186,18 +194,19 @@
 
   function register() {
     acc = {};
-    return post('register', Object.assign({ uid: uuid() }, info())).then(function (r) { acc.token = r.token; keep(); return r; });
+    return post('register', Object.assign({ uid: uuid() }, hello())).then(function (r) { acc.token = r.token; keep(); return r; });
   }
 
   /* asks the site; resolves with its answer. One question at a time. */
   function ask() {
     if (asking) return asking;
-    asking = (acc.token ? post('state', info())['catch'](function (e) {
+    asking = (acc.token ? post('state', hello())['catch'](function (e) {
       if (e.status === 401) return register();      // the TV was removed in the admin panel
       throw e;
     }) : register()).then(function (r) {
       acc.state = r.state; acc.until = r.until || 0; acc.seen = Date.now(); acc.name = r.account || '';
       acc.message = r.message || null;
+      if (window.EkraniAndroid && EkraniAndroid.installKey) acc.key = EkraniAndroid.installKey;
       keep();
       return r;
     });
