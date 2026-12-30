@@ -288,7 +288,8 @@
           ? '<div class="lan-box"><div class="lan-qr">' + svg + '</div><div class="lan-text">' + U.esc(I18n.t('acc_scan')) +
             '<div class="lan-url">' + U.esc(r.url.replace(/^https?:\/\//, '')) + '</div><div class="lan-code">' + U.esc(I18n.t('lan_code')) + ':<b>' + U.esc(r.code) + '</b></div></div></div>'
           : U.esc(r ? text() : I18n.t('acc_offline'));
-        var btns = un ? [] : [{ v: 'again', l: I18n.t('acc_again'), primary: true }];
+        // a new TV starts in Georgian: the language can be chosen right here
+        var btns = un ? I18n.langs.map(function (l) { return { v: { lang: l.id }, l: l.name, primary: l.id === I18n.getLang() }; }) : [{ v: 'again', l: I18n.t('acc_again'), primary: true }];
         if (r && !un && r.state !== 'rejected') btns.push({ v: 'out', l: I18n.t('acc_out') });
         Modal.buttons(un ? I18n.t('acc_link') : 'OnTV', html, btns).then(function (v) {
           if (screen !== me) return;
@@ -296,11 +297,13 @@
           if (v === 'again') { busy = Modal.busy(I18n.t('loading')); step().then(draw); return; }
           over();
           if (v === 'out') { signOut(); return; }
+          if (v && v.lang) { Store.set('lang', v.lang); I18n.setLang(v.lang); App.rebuild(); return; }   // comes back here in that language
           // Back: Settings has the account, to come here again
           if (!Store.active()) App.show('settings');
           else if (!Data.state.loaded || !Data.state.pl || Data.state.pl.id !== Store.active().id) App.reload(false);
         });
         var d = Modal.top();
+        if (un) d.focus(0, I18n.langs.map(function (l) { return l.id; }).indexOf(I18n.getLang()));
         (function wait() {
           me.t = setTimeout(function () {
             if (!d.root.parentNode) { over(); return; }          // closed from elsewhere

@@ -3,7 +3,7 @@
 
   var D = {
     ka: {
-      live: 'ლაივ TV', guide: 'ტელეგიდი', search: 'ძებნა', settings: 'პარამეტრები',
+      live: 'ტელევიზია', guide: 'ტელეგიდი', search: 'ძებნა', settings: 'პარამეტრები',
       all_channels: 'ყველა არხი', favorites: 'რჩეული', recent: 'ბოლოს ნანახი', continue_watching: 'ნახვის გაგრძელება',
       all: 'ყველა', no_items: 'სია ცარიელია', no_epg: 'პროგრამის ინფორმაცია არ არის',
       loading: 'იტვირთება…', loading_playlist: 'ფლეილისტი იტვირთება…', loading_epg: 'ტელეგიდი იტვირთება…',

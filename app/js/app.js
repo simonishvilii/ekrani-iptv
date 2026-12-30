@@ -3,7 +3,7 @@
   'use strict';
   var K = U.KEY;
 
-  var VERSION = '1.3.44';
+  var VERSION = '1.3.45';
 
   var NAV = [
     { id: 'live', icon: 'live', screen: function () { return Live; } },
@@ -368,7 +368,7 @@
       buildSidebar();
       [Live, Guide, YouTube, Search, Settings].forEach(function (s) { s.build(); s.reset(); });
       curScreen = null;
-      if (Data.state.loaded) {
+      if (Data.state.loaded && Store.active()) {
         App.show('settings');
       } else App.reload(false);
     },
