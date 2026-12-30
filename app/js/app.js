@@ -3,7 +3,7 @@
   'use strict';
   var K = U.KEY;
 
-  var VERSION = '1.3.43';
+  var VERSION = '1.3.44';
 
   var NAV = [
     { id: 'live', icon: 'live', screen: function () { return Live; } },
@@ -257,17 +257,6 @@
     curScreen = null;
   }
 
-  /* test builds: a playlist file shipped inside the package (app/local/playlist.m3u8; git-ignored, never in the
-     published APK or ota/). It is added once; deleted in Settings, it is never added again (the package is read-only). */
-  var LOCAL_PL = 'local/playlist.m3u8';
-  function addLocalPlaylist() {
-    if (Store.get('localPlGone') || Store.playlist(Store.LOCAL_ID)) return Promise.resolve();
-    return Net.text(LOCAL_PL, { timeout: 5000 }).then(function (t) {
-      if (!/^\s*#EXTM3U/.test(t || '')) return;
-      Store.savePlaylist({ id: Store.LOCAL_ID, type: 'm3u', name: 'tv.team (' + I18n.t('pl_file') + ')', url: LOCAL_PL, epg: '' });
-    })['catch'](function () { /* this build has no playlist file */ });
-  }
-
   /* nothing to play yet: the TV is linked to an OnTV account. Playlists come only from there. */
   function welcome() {
     dropScreen();
@@ -387,6 +376,7 @@
     start: function () {
       App.bootMark('start');
       if (window.Boot) Boot.started();   // this code runs: a downloaded update is kept
+      if (Account.on()) Store.dropOwn();   // before anything reads the active playlist
       Player.init();
       buildSidebar();
       [Live, Guide, YouTube, Search, Settings].forEach(function (s) { s.build(); });
@@ -428,8 +418,7 @@
         if (lp && lp.url && !tsGone && lp.key === Store.lastChannel() && !Store.isLocked(lp.group)) Player.warm(lp.url);
         App.reload(false, true);
       }
-      if (Store.get('localPlGone') || Store.playlist(Store.LOCAL_ID)) go();
-      else addLocalPlaylist().then(go);
+      go();
     },
 
     /* boot timing (console + Settings → about), to see where start-up time goes on the TV */

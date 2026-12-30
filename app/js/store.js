@@ -90,6 +90,11 @@
       if (activeId === id) Store.setActive(playlists.length ? playlists[0].id : null);
     },
 
+    /* playlists come only from the OnTV account: ones added on the TV before 1.3.43 are deleted */
+    dropOwn: function () {
+      playlists.filter(function (p) { return p.id !== Store.ACC_ID; }).forEach(function (p) { Store.deletePlaylist(p.id); });
+    },
+
     /* the account may not watch any more: its playlist goes, favourites etc. stay for when it is paid again
        (its channel list stays in the cache too: favourites are carried over from it to new addresses) */
     dropAccount: function () {
